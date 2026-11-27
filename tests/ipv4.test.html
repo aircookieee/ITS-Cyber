@@ -1,0 +1,169 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>ipv4.js tests</title>
+<!-- Serve the repo root (python -m http.server 4180) and open /tests/ipv4.test.html. -->
+<pre id="out">Running…</pre>
+<script type="module">
+import * as ip from '../tools/subnet/ipv4.js';
+
+const results = [];
+function eq(name, actual, expected) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  results.push({ name, ok: a === e, detail: a === e ? '' : `expected ${e}, got ${a}` });
+}
+function throws(name, fn) {
+  try { fn(); results.push({ name, ok: false, detail: 'did not throw' }); }
+  catch (error) { results.push({ name, ok: error instanceof ip.InputError, detail: error.message }); }
+}
+const A = ip.parseAddress;
+const F = ip.format;
+
+// Parsing
+eq('parse/format round trip', F(A('192.168.10.77')), '192.168.10.77');
+eq('parse max', A('255.255.255.255'), 4294967295);
+eq('parse zero', A('0.0.0.0'), 0);
+throws('reject 256', () => A('10.0.0.256'));
+throws('reject 3 parts', () => A('10.0.1'));
+throws('reject letters', () => A('10.0.a.1'));
+throws('reject empty', () => A(''));
+eq('prefix /26', ip.parsePrefix('/26'), 26);
+eq('prefix bare 8', ip.parsePrefix('8'), 8);
+eq('prefix from mask', ip.parsePrefix('255.255.255.192'), 26);
+eq('prefix from wildcard', ip.parsePrefix('0.0.0.63'), 26);
+eq('prefix from wildcard /20', ip.parsePrefix('0.0.15.255'), 20);
+eq('prefix 0.0.0.0 is /0', ip.parsePrefix('0.0.0.0'), 0);
+eq('prefix 255.255.255.255 is /32', ip.parsePrefix('255.255.255.255'), 32);
+throws('reject non-contiguous mask', () => ip.parsePrefix('255.0.255.0'));
+throws('reject /33', () => ip.parsePrefix('/33'));
+eq('cidr slash', ip.parseCidr('10.0.0.5/20'), { address: A('10.0.0.5'), prefix: 20 });
+eq('cidr space mask', ip.parseCidr('10.0.0.5 255.255.240.0'), { address: A('10.0.0.5'), prefix: 20 });
+eq('cidr no prefix', ip.parseCidr('10.0.0.5'), { address: A('10.0.0.5'), prefix: null });
+throws('cidr requires prefix', () => ip.parseCidr('10.0.0.5', { requirePrefix: true }));
+
+// Masks
+eq('mask /0', F(ip.maskOf(0)), '0.0.0.0');
+eq('mask /1', F(ip.maskOf(1)), '128.0.0.0');
+eq('mask /26', F(ip.maskOf(26)), '255.255.255.192');
+eq('mask /32', F(ip.maskOf(32)), '255.255.255.255');
+eq('wildcard /26', F(ip.wildcardOf(26)), '0.0.0.63');
+for (let p = 0; p <= 32; p++) eq(`prefixOfMask round trip /${p}`, ip.prefixOfMask(ip.maskOf(p)), p);
+
+// describe: textbook cases
+const d1 = ip.describe(A('192.168.10.77'), 26);
+eq('192.168.10.77/26 network', F(d1.network), '192.168.10.64');
+eq('192.168.10.77/26 broadcast', F(d1.broadcast), '192.168.10.127');
+eq('192.168.10.77/26 first', F(d1.first), '192.168.10.65');
+eq('192.168.10.77/26 last', F(d1.last), '192.168.10.126');
+eq('192.168.10.77/26 usable', d1.usable, 62);
+eq('192.168.10.77/26 previous', F(d1.previous), '192.168.10.0');
+eq('192.168.10.77/26 next', F(d1.next), '192.168.10.128');
+const d2 = ip.describe(A('172.16.45.200'), 20);
+eq('172.16.45.200/20 network', F(d2.network), '172.16.32.0');
+eq('172.16.45.200/20 broadcast', F(d2.broadcast), '172.16.47.255');
+eq('172.16.45.200/20 usable', d2.usable, 4094);
+const d3 = ip.describe(A('10.200.3.4'), 9);
+eq('10.200.3.4/9 network', F(d3.network), '10.128.0.0');
+eq('10.200.3.4/9 broadcast', F(d3.broadcast), '10.255.255.255');
+const d31 = ip.describe(A('10.0.0.1'), 31);
+eq('/31 first', F(d31.first), '10.0.0.0');
+eq('/31 last', F(d31.last), '10.0.0.1');
+eq('/31 usable', d31.usable, 2);
+const d32 = ip.describe(A('8.8.8.8'), 32);
+eq('/32 first=last', [F(d32.first), F(d32.last), d32.usable], ['8.8.8.8', '8.8.8.8', 1]);
+const d0 = ip.describe(A('1.2.3.4'), 0);
+eq('/0 range', [F(d0.network), F(d0.broadcast), d0.total, d0.previous, d0.next], ['0.0.0.0', '255.255.255.255', 4294967296, null, null]);
+eq('top block has no next', ip.describe(A('255.255.255.200'), 25).next, null);
+eq('bottom block has no previous', ip.describe(A('0.0.0.9'), 28).previous, null);
+eq('network address flagged', ip.describe(A('192.168.1.0'), 24).isNetworkAddress, true);
+eq('broadcast address flagged', ip.describe(A('192.168.1.255'), 24).isBroadcastAddress, true);
+
+// Classes and types
+eq('class A', ip.addressClass(A('10.1.1.1')).name, 'A');
+eq('class B', ip.addressClass(A('172.16.0.1')).name, 'B');
+eq('class C', ip.addressClass(A('192.168.0.1')).name, 'C');
+eq('class D', ip.addressClass(A('224.0.0.5')).name, 'D');
+eq('class E', ip.addressClass(A('250.0.0.1')).name, 'E');
+eq('type private 172.31', ip.addressType(A('172.31.255.255')).name, 'Private');
+eq('type public 172.32', ip.addressType(A('172.32.0.1')).name, 'Public');
+eq('type loopback', ip.addressType(A('127.0.0.1')).name, 'Loopback');
+eq('type apipa', ip.addressType(A('169.254.10.1')).name, 'Link-local (APIPA)');
+eq('type cgnat', ip.addressType(A('100.100.0.1')).name, 'Carrier-grade NAT');
+eq('type limited broadcast', ip.addressType(A('255.255.255.255')).name, 'Limited broadcast');
+eq('type reserved', ip.addressType(A('240.0.0.1')).name, 'Reserved');
+
+// Hosts to prefix
+eq('hosts 1 → /30', ip.prefixForHosts(1), 30);
+eq('hosts 2 → /30', ip.prefixForHosts(2), 30);
+eq('hosts 2 with /31 → /31', ip.prefixForHosts(2, { allow31: true }), 31);
+eq('hosts 62 → /26', ip.prefixForHosts(62), 26);
+eq('hosts 63 → /25', ip.prefixForHosts(63), 25);
+eq('hosts 254 → /24', ip.prefixForHosts(254), 24);
+eq('hosts 255 → /23', ip.prefixForHosts(255), 23);
+throws('hosts 0 rejected', () => ip.prefixForHosts(0));
+
+// Split
+const s = ip.split(A('192.168.0.0'), 24, 27);
+eq('split count', s.count, 8);
+eq('split 3rd', F(s.at(2).network), '192.168.0.64');
+eq('split last broadcast', F(s.at(7).broadcast), '192.168.0.255');
+eq('split uses network of input', F(ip.split(A('192.168.0.77'), 24, 26).at(0).network), '192.168.0.0');
+
+// VLSM: the classic 192.168.1.0/24 exercise
+const v = ip.vlsm(A('192.168.1.0'), 24, [
+  { name: 'B', hosts: 26 }, { name: 'A', hosts: 58 }, { name: 'C', hosts: 12 }, { name: 'L', hosts: 2 },
+]);
+eq('vlsm ok', v.ok, true);
+eq('vlsm order and blocks', v.allocations.map((a) => `${a.name} ${F(a.network)}/${a.prefix}`), ['A 192.168.1.0/26', 'B 192.168.1.64/27', 'C 192.168.1.96/28', 'L 192.168.1.112/30']);
+eq('vlsm free', v.free.map((b) => `${F(b.network)}/${b.prefix}`), ['192.168.1.116/30', '192.168.1.120/29', '192.168.1.128/25']);
+eq('vlsm ties keep input order', ip.vlsm(A('10.0.0.0'), 24, [{ name: 'x', hosts: 10 }, { name: 'y', hosts: 12 }]).allocations.map((a) => a.name), ['x', 'y']);
+const tooBig = ip.vlsm(A('192.168.1.0'), 24, [{ name: 'A', hosts: 200 }, { name: 'B', hosts: 100 }]);
+eq('vlsm overflow', [tooBig.ok, tooBig.needed, tooBig.suggestion], [false, 384, 23]);
+eq('vlsm exact fill', ip.vlsm(A('10.0.0.0'), 24, [{ name: 'a', hosts: 126 }, { name: 'b', hosts: 126 }]).free.length, 0);
+
+// Aggregation and summaries
+eq('aggregate range', ip.aggregateRange(A('10.0.0.0'), A('10.0.0.0') + 384).map((b) => `${F(b.network)}/${b.prefix}`), ['10.0.0.0/24', '10.0.1.0/25']);
+const parse = (list) => list.map((c) => { const r = ip.parseCidr(c); return { network: r.address, prefix: r.prefix }; });
+const sum1 = ip.summarize(parse(['172.16.0.0/24', '172.16.1.0/24', '172.16.2.0/24', '172.16.3.0/24']));
+eq('summary exact /22', [`${F(sum1.route.network)}/${sum1.route.prefix}`, sum1.extra], ['172.16.0.0/22', 0]);
+eq('summary exact list', sum1.exact.map((b) => `${F(b.network)}/${b.prefix}`), ['172.16.0.0/22']);
+const sum2 = ip.summarize(parse(['172.16.0.0/24', '172.16.1.0/24', '172.16.3.0/24']));
+eq('summary with gap', [`${F(sum2.route.network)}/${sum2.route.prefix}`, sum2.extra], ['172.16.0.0/22', 256]);
+eq('summary gap block', sum2.gaps.map((b) => `${F(b.network)}/${b.prefix}`), ['172.16.2.0/24']);
+eq('summary exact with gap', sum2.exact.map((b) => `${F(b.network)}/${b.prefix}`), ['172.16.0.0/23', '172.16.3.0/24']);
+const sum3 = ip.summarize(parse(['10.1.0.0/16', '10.1.5.0/24']));
+eq('summary overlap', [`${F(sum3.route.network)}/${sum3.route.prefix}`, sum3.extra], ['10.1.0.0/16', 0]);
+const sum4 = ip.summarize(parse(['0.0.0.0/1', '128.0.0.0/1']));
+eq('summary whole space', [`${F(sum4.route.network)}/${sum4.route.prefix}`, sum4.extra], ['0.0.0.0/0', 0]);
+const sum5 = ip.summarize(parse(['192.168.1.0/24', '10.0.0.0/8']));
+eq('summary far apart', `${F(sum5.route.network)}/${sum5.route.prefix}`, '0.0.0.0/0');
+
+// Steps walk-through
+const st = ip.steps(A('192.168.10.77'), 26);
+const block = st.find((x) => x.kind === 'block');
+const range = st.find((x) => x.kind === 'range');
+eq('steps block', [block.block, block.index], [64, 3]);
+eq('steps range', [range.start, range.end], [64, 127]);
+const st2 = ip.steps(A('172.16.45.200'), 20);
+eq('steps /20 block', st2.find((x) => x.kind === 'block').block, 16);
+eq('steps /20 range', [st2.find((x) => x.kind === 'range').start, st2.find((x) => x.kind === 'range').end], [32, 47]);
+eq('steps /24 block 256', ip.steps(A('10.0.0.1'), 24).find((x) => x.kind === 'block').block, 256);
+
+// Brute-force cross-check of describe against bit-by-bit maths.
+let mismatches = 0;
+for (let i = 0; i < 2000; i++) {
+  const a = Math.floor(Math.random() * 2 ** 32);
+  const p = Math.floor(Math.random() * 33);
+  const bits = a.toString(2).padStart(32, '0');
+  const net = parseInt(bits.slice(0, p).padEnd(32, '0'), 2);
+  const bc = parseInt(bits.slice(0, p).padEnd(32, '1'), 2);
+  const info = ip.describe(a >>> 0, p);
+  if (info.network !== net || info.broadcast !== bc) mismatches++;
+}
+eq('random network/broadcast cross-check', mismatches, 0);
+
+const failed = results.filter((r) => !r.ok);
+document.getElementById('out').textContent = `${results.length - failed.length}/${results.length} passed\n` +
+  failed.map((r) => `FAIL ${r.name}: ${r.detail}`).join('\n');
+window.testResults = { passed: results.length - failed.length, total: results.length, failed };
+</script>

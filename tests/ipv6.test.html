@@ -1,0 +1,113 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>ipv6.js tests</title>
+<!-- Serve the repo root (python -m http.server 4180) and open /tests/ipv6.test.html. -->
+<pre id="out">Running…</pre>
+<script type="module">
+import * as v6 from '../tools/subnet/ipv6.js';
+
+const results = [];
+function eq(name, actual, expected) {
+  const norm = (x) => JSON.stringify(x, (k, v) => (typeof v === 'bigint' ? `${v}n` : v));
+  const a = norm(actual);
+  const e = norm(expected);
+  results.push({ name, ok: a === e, detail: a === e ? '' : `expected ${e}, got ${a}` });
+}
+function throws(name, fn) {
+  try { fn(); results.push({ name, ok: false, detail: 'did not throw' }); }
+  catch (error) { results.push({ name, ok: error instanceof v6.InputError, detail: error.message }); }
+}
+const P = v6.parseAddress;
+const C = (text) => v6.compress(P(text));
+
+// Parsing and canonical form (RFC 5952)
+eq('compress long run', C('2001:0db8:0000:0000:0000:ff00:0042:8329'), '2001:db8::ff00:42:8329');
+eq('single zero group not compressed', C('2001:db8:0:1:1:1:1:1'), '2001:db8:0:1:1:1:1:1');
+eq('longest run wins', C('2001:0:0:1:0:0:0:1'), '2001:0:0:1::1');
+eq('first run wins a tie', C('2001:db8:0:0:1:0:0:1'), '2001:db8::1:0:0:1');
+eq('lowercase', C('2001:DB8::ABCD'), '2001:db8::abcd');
+eq('unspecified', C('0:0:0:0:0:0:0:0'), '::');
+eq('loopback', C('0:0:0:0:0:0:0:1'), '::1');
+eq('trailing run', C('fe80:0:0:0:0:0:0:0'), 'fe80::');
+eq('ipv4-mapped round trip', C('::ffff:192.0.2.1'), '::ffff:192.0.2.1');
+eq('embedded ipv4 value', v6.expand(P('64:ff9b::192.0.2.33')), '0064:ff9b:0000:0000:0000:0000:c000:0221');
+eq('expand', v6.expand(P('2001:db8::1')), '2001:0db8:0000:0000:0000:0000:0000:0001');
+eq('zone id stripped', C('fe80::1%eth0'), 'fe80::1');
+eq('brackets stripped', C('[2001:db8::1]'), '2001:db8::1');
+throws('two ::', () => P('2001::1::2'));
+throws('9 groups', () => P('1:2:3:4:5:6:7:8:9'));
+throws('7 groups no ::', () => P('1:2:3:4:5:6:7'));
+throws('5 hex digits', () => P('2001:db8:12345::1'));
+throws('bad char', () => P('2001:db8::g'));
+throws(':: with 8 groups', () => P('1:2:3:4::5:6:7:8'));
+throws('bad ipv4 tail', () => P('::ffff:300.1.1.1'));
+throws('empty group', () => P('2001:db8:1:::1'));
+throws('empty', () => P(''));
+eq('prefix 64', v6.parsePrefix('/64'), 64);
+throws('prefix 129', () => v6.parsePrefix('129'));
+throws('cidr requires prefix', () => v6.parseCidr('2001:db8::', { requirePrefix: true }));
+
+// Prefix maths
+const d = v6.describe(P('2001:db8:acad:1::5'), 64);
+eq('/64 network', v6.compress(d.network), '2001:db8:acad:1::');
+eq('/64 last', v6.compress(d.last), '2001:db8:acad:1:ffff:ffff:ffff:ffff');
+eq('/64 total', d.total, 18446744073709551616n);
+eq('/64 next', v6.compress(d.next), '2001:db8:acad:2::');
+eq('/64 previous', v6.compress(d.previous), '2001:db8:acad::');
+eq('/64 interface id', d.interfaceId, 5n);
+eq('/62 network inside a nibble', v6.compress(v6.network(P('2001:db8:acad:7::1'), 62)), '2001:db8:acad:4::');
+eq('/48 has 65536 /64s', v6.describe(P('2001:db8:acad::'), 48).subnets64, 65536n);
+eq('/0 has no next', v6.describe(P('::1'), 0).next, null);
+eq('/128 single', v6.describe(P('2001:db8::1'), 128).total, 1n);
+eq('mask /0', v6.maskOf(0), 0n);
+eq('mask /128', v6.maskOf(128), v6.MAX);
+eq('mask /64', v6.expand(v6.maskOf(64)), 'ffff:ffff:ffff:ffff:0000:0000:0000:0000');
+
+// Split
+const s = v6.split(P('2001:db8:acad::'), 48, 64);
+eq('split count', s.count, 65536n);
+eq('split 11th', v6.compress(s.at(10).network), '2001:db8:acad:a::');
+eq('split last', v6.compress(s.at(65535n).network), '2001:db8:acad:ffff::');
+eq('split /56 into /60', v6.compress(v6.split(P('2001:db8:0:100::'), 56, 60).at(3).network), '2001:db8:0:130::');
+
+// Types
+const type = (a) => v6.addressType(P(a)).name;
+eq('type global', type('2600:1f18::1'), 'Global unicast');
+eq('type documentation', type('2001:db8::1'), 'Documentation');
+eq('type link-local', type('fe80::1'), 'Link-local');
+eq('type link-local febf', type('febf::1'), 'Link-local');
+eq('type ula', type('fd12:3456::1'), 'Unique local (ULA)');
+eq('type multicast', type('ff02::1'), 'Multicast');
+eq('multicast note', v6.addressType(P('ff02::2')).note, 'Scope: link-local, all routers on the link');
+eq('type loopback', type('::1'), 'Loopback');
+eq('type unspecified', type('::'), 'Unspecified');
+eq('type mapped', type('::ffff:10.0.0.1'), 'IPv4-mapped');
+eq('type teredo', type('2001:0:4136::1'), 'Teredo');
+eq('type 6to4', type('2002:c000:204::1'), '6to4');
+eq('type unassigned', type('4000::1'), 'Unassigned or reserved');
+
+// EUI-64, solicited-node, reverse DNS
+const e = v6.eui64('00:1a:2b:3c:4d:5e');
+eq('eui64 interface id', v6.compress(e.interfaceId), '::21a:2bff:fe3c:4d5e');
+eq('eui64 cisco mac format', v6.compress(v6.eui64('0060.2F3A.0B01').interfaceId), '::260:2fff:fe3a:b01');
+eq('eui64 flips set U/L bit back', v6.compress(v6.eui64('02-00-00-00-00-01').interfaceId), '::ff:fe00:1');
+throws('mac too short', () => v6.parseMac('00:1a:2b:3c:4d'));
+eq('solicited node (RFC 4291)', v6.compress(v6.solicitedNode(P('4037::01:800:200e:8c6c'))), 'ff02::1:ff0e:8c6c');
+eq('reverse (RFC 3596)', v6.reverseName(P('4321:0:1:2:3:4:567:89ab')), 'b.a.9.8.7.6.5.0.4.0.0.0.3.0.0.0.2.0.0.0.1.0.0.0.0.0.0.0.1.2.3.4.ip6.arpa');
+eq('reverse zone /48', v6.reverseName(P('2001:db8:acad::'), 48), 'd.a.c.a.8.b.d.0.1.0.0.2.ip6.arpa');
+eq('power of two', [v6.powerOfTwo(65536n), v6.powerOfTwo(3n)], [16, null]);
+
+// Random round trips: parse(compress(x)) === x and parse(expand(x)) === x.
+let bad = 0;
+for (let i = 0; i < 2000; i++) {
+  let n = 0n;
+  for (let g = 0; g < 8; g++) n = (n << 16n) | BigInt(Math.random() < 0.4 ? 0 : Math.floor(Math.random() * 65536));
+  if (P(v6.compress(n)) !== n || P(v6.expand(n)) !== n) bad++;
+}
+eq('random round trips', bad, 0);
+
+const failed = results.filter((r) => !r.ok);
+document.getElementById('out').textContent = `${results.length - failed.length}/${results.length} passed\n` +
+  failed.map((r) => `FAIL ${r.name}: ${r.detail}`).join('\n');
+window.testResults = { passed: results.length - failed.length, total: results.length, failed };
+</script>

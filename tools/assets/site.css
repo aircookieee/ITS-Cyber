@@ -1,0 +1,345 @@
+/* Visual language follows HBR Tools' windows (plum glass, framed window,
+   pill controls, rounded type), redrawn in CSS without game textures. */
+@font-face {
+  font-family: 'Cascadia Mono';
+  src: url('fonts/cascadia-mono.ttf') format('truetype');
+  font-weight: 200 700;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --page: #17131f;
+  --window: #241b2a;
+  --panel: rgb(22 17 28 / 72%);
+  --panel-line: rgb(110 89 115 / 85%);
+  --control: #21182c;
+  --control-hover: #4b3048;
+  --track: #66596b;
+  --track-hover: #7a6a80;
+  --line: rgb(227 211 221 / 14%);
+  --line-strong: rgb(227 211 221 / 32%);
+  --lilac: #e1c8ed;
+  --text: #f2e4ed;
+  --text-2: #cbbac8;
+  --text-3: #a897a7;
+  --title: #c4a5ab;
+  --pink: #f4bce6;
+  --magenta: #bf528f;
+  --magenta-deep: #a1307a;
+  --wash: rgb(191 82 143 / 20%);
+  --wash-strong: rgb(191 82 143 / 36%);
+  --ok: #8ad9b0;
+  --bad: #ff98aa;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --round: 'M PLUS Rounded 1c', 'Segoe UI', system-ui, sans-serif;
+  --mono: 'Cascadia Mono', ui-monospace, Consolas, monospace;
+  font-family: var(--round);
+  font-weight: 500;
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; background: var(--page); }
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 32px 24px;
+  color: var(--text);
+  background: linear-gradient(180deg, #1b1624, #120e18) fixed;
+}
+a { color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
+h1, h2, h3, p { margin: 0; }
+:focus-visible { outline: 2px solid #fff2fb; outline-offset: 3px; }
+[hidden] { display: none !important; }
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.mono { font-family: var(--mono); font-variant-ligatures: none; font-weight: 400; }
+sup { font-size: 0.7em; line-height: 0; }
+
+/* Window: fill, a fine outer frame and two corner studs. */
+.window {
+  position: relative;
+  width: 100%;
+  margin: 8px auto;
+  border: 1px solid rgb(225 200 237 / 22%);
+  border-radius: 4px;
+  background: var(--window);
+  box-shadow: inset 0 0 120px rgb(10 6 14 / 45%), 0 24px 60px rgb(5 3 8 / 55%);
+}
+.window::before {
+  content: '';
+  position: absolute;
+  inset: -9px;
+  border: 1px solid rgb(240 226 232 / 55%);
+  pointer-events: none;
+}
+.window::after {
+  content: '';
+  position: absolute;
+  inset: -13px;
+  background:
+    radial-gradient(circle, #fff 0 2.5px, transparent 3.5px) right top / 8px 8px no-repeat,
+    radial-gradient(circle, #fff 0 2.5px, transparent 3.5px) left bottom / 8px 8px no-repeat;
+  pointer-events: none;
+}
+.window-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 112px;
+  padding: 24px 104px;
+  text-align: center;
+}
+.window-head h1 {
+  color: var(--title);
+  font-size: 28px;
+  line-height: 1.3;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+.window-head .subtitle { margin-top: 4px; font-size: 14px; color: var(--text-3); letter-spacing: 0.02em; }
+.window-body { padding: 0 32px 32px; }
+
+/* Round shortcut in the window corner, like the HBR Tools jukebox button. */
+.corner-button {
+  position: absolute;
+  left: 32px;
+  top: 50%;
+  translate: 0 -50%;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  border: 1px solid rgb(225 200 237 / 40%);
+  background: radial-gradient(circle at 50% 40%, #3a2c40, #1d1523 70%);
+  color: var(--pink);
+  text-decoration: none;
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
+}
+.corner-button:hover { border-color: var(--lilac); }
+.corner-button svg { width: 24px; height: 24px; stroke: currentColor; stroke-width: 1.75; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Inner panel. */
+.panel-box {
+  position: relative;
+  padding: 28px;
+  border: 1px solid var(--panel-line);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: inset 0 2px 14px rgb(0 0 0 / 28%);
+}
+
+/* Section title: pink, a rule underneath and a stud at its left end. */
+.section-title {
+  position: relative;
+  margin-bottom: 24px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgb(227 211 221 / 55%);
+  color: var(--pink);
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.section-title::after {
+  content: '';
+  position: absolute;
+  left: -4px;
+  bottom: -4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fff1f4;
+  box-shadow: 0 0 6px #ffe7f7;
+}
+
+/* Pill tabs. */
+.pill-tabs {
+  display: flex;
+  gap: 12px;
+  margin: 0 0 28px;
+  padding: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.pill-tabs::-webkit-scrollbar { display: none; }
+.pill-tabs button {
+  flex: 1 0 auto;
+  min-width: 112px;
+  height: 48px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 24px;
+  background: linear-gradient(180deg, #57525c, #3a373f);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 14%), inset 0 -2px 6px rgb(0 0 0 / 30%), 0 2px 6px rgb(0 0 0 / 35%);
+  color: #d6c8cb;
+  font-size: 17px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: color 140ms var(--ease), filter 140ms var(--ease);
+}
+.pill-tabs button:hover { filter: brightness(1.12); color: #fff1f7; }
+.pill-tabs button[aria-selected='true'] {
+  background: linear-gradient(180deg, #f286c0, #c9458f);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%), inset 0 -3px 8px rgb(110 20 70 / 45%), 0 0 10px rgb(240 120 190 / 35%);
+  color: #fff6fb;
+}
+.pill-tabs button:focus-visible { outline-offset: 3px; }
+
+/* Controls. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 24px;
+  border: 1px solid rgb(225 200 237 / 75%);
+  border-radius: 22px;
+  background: rgb(33 24 44 / 80%);
+  box-shadow: inset 0 0 7px rgb(208 175 229 / 22%);
+  color: #fff0fa;
+  font-size: 15px;
+  letter-spacing: 0.03em;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), transform 120ms var(--ease);
+}
+.button:hover { background: var(--control-hover); }
+.button:active { transform: scale(0.98); }
+.button.primary { border-color: transparent; background: var(--magenta); box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%); }
+.button.primary:hover { background: #cd5d9c; }
+.button.small { min-height: 36px; padding: 0 16px; font-size: 14px; border-radius: 18px; }
+.button.icon { width: 36px; min-height: 36px; padding: 0; border-radius: 50%; }
+.button:disabled { opacity: 0.4; cursor: default; }
+.button svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.75; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+
+.field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.field > label, .field-label {
+  position: relative;
+  padding-left: 16px;
+  font-size: 15px;
+  color: var(--text);
+}
+.field > label::before, .field-label::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.72em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fff1f4;
+}
+.input {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 20px;
+  border: 1px solid rgb(225 200 237 / 70%);
+  border-radius: 22px;
+  background: rgb(33 24 44 / 85%);
+  color: #fff0fa;
+  font-size: 15px;
+  transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
+}
+.input::placeholder { color: #8f7f8f; }
+.input:hover { background: #2a1f35; }
+.input:focus-visible { outline: 2px solid #fff2fb; outline-offset: 3px; }
+.input[aria-invalid='true'] { border-color: var(--bad); }
+textarea.input { border-radius: 18px; padding: 12px 20px; resize: vertical; line-height: 1.7; }
+select.input {
+  appearance: none;
+  padding-right: 44px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--pink) 50%), linear-gradient(135deg, var(--pink) 50%, transparent 50%);
+  background-position: right 24px center, right 19px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+select.input option { background: #241b2a; color: var(--text); }
+.hint { font-size: 13px; color: var(--text-3); }
+.error { font-size: 13px; color: var(--bad); }
+.kbd {
+  display: inline-block;
+  min-width: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+  color: var(--text-2);
+}
+
+/* Pill segmented control: grey track, magenta choice. */
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0;
+  padding: 3px;
+  border-radius: 24px;
+  background: var(--track);
+}
+.segmented label { position: relative; display: flex; flex: 1 1 auto; cursor: pointer; }
+.segmented input { position: absolute; opacity: 0; pointer-events: none; }
+.segmented span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: 20px;
+  color: #fff1f7;
+  font-size: 14px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  transition: background-color 140ms var(--ease);
+}
+.segmented label:hover input:not(:checked) + span { background: var(--track-hover); }
+.segmented input:checked + span { background: var(--magenta); }
+.segmented input:focus-visible + span { outline: 2px solid #fff4ff; outline-offset: 2px; }
+.segmented.compact span { min-height: 32px; font-size: 13px; padding: 0 14px; }
+
+.check { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; color: var(--text); cursor: pointer; }
+.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--magenta); }
+
+/* Slider: magenta fill, white knob. */
+.slider { height: 34px; margin: 0; background: transparent; appearance: none; cursor: pointer; }
+.slider::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--magenta-deep) var(--fill, 0%), var(--track) var(--fill, 0%)); }
+.slider::-moz-range-track { height: 6px; border-radius: 3px; background: var(--track); }
+.slider::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--magenta-deep); }
+.slider::-webkit-slider-thumb { appearance: none; width: 26px; height: 26px; margin-top: -10px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px #f4a0e0, 0 0 2px #fff; }
+.slider::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 8px #f4a0e0, 0 0 2px #fff; }
+.slider:focus-visible { outline-offset: 4px; border-radius: 18px; }
+
+.scroll-thin { scrollbar-width: thin; scrollbar-color: #b9acb6 #332c39; }
+
+@media (max-width: 720px) {
+  body { padding: 20px 12px; }
+  .window::before { inset: -6px; }
+  .window::after { inset: -10px; }
+  .window-head { min-height: 96px; padding: 20px 76px; }
+  .window-head h1 { font-size: 22px; }
+  .corner-button { left: 14px; width: 48px; height: 48px; }
+  .corner-button svg { width: 20px; height: 20px; }
+  .window-body { padding: 0 12px 16px; }
+  .panel-box { padding: 20px 16px; border-radius: 14px; }
+  .pill-tabs { gap: 8px; margin-bottom: 20px; }
+  .pill-tabs button { min-width: 0; height: 44px; padding: 0 16px; font-size: 15px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; }
+}

@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Network calculator · cookiebox.moe</title>
+  <meta name="description" content="IPv4 and IPv6 subnetting, VLSM, route summaries, practice exercises and a Cisco IOS configuration builder for Packet Tracer.">
+  <meta name="theme-color" content="#17131f">
+  <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/fonts/cascadia-mono.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500&display=swap">
+  <link rel="stylesheet" href="../assets/site.css">
+  <link rel="stylesheet" href="subnet.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main class="window tool-window">
+    <header class="window-head">
+      <a class="corner-button" href="../" aria-label="All tools">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+      </a>
+      <div>
+        <h1>Network calculator</h1>
+        <p class="subtitle">Worked out in your browser. Inputs stay on this device.</p>
+      </div>
+    </header>
+
+    <div class="window-body tool-layout">
+      <nav class="sidebar" aria-label="Sections">
+        <div class="nav-group">
+          <p class="nav-label">IPv4</p>
+          <a href="#calc" data-view="calc">Calculate</a>
+          <a href="#split" data-view="split">Split</a>
+          <a href="#vlsm" data-view="vlsm">VLSM</a>
+          <a href="#summarize" data-view="summarize">Summarize</a>
+          <a href="#prefixes" data-view="prefixes">Prefix table</a>
+        </div>
+        <div class="nav-group">
+          <p class="nav-label">IPv6</p>
+          <a href="#v6calc" data-view="v6calc">Calculate</a>
+          <a href="#v6split" data-view="v6split">Subnetting</a>
+        </div>
+        <div class="nav-group">
+          <p class="nav-label">Packet Tracer</p>
+          <a href="#ios" data-view="ios">IOS configuration</a>
+        </div>
+        <div class="nav-group">
+          <p class="nav-label">Study</p>
+          <a href="#practice" data-view="practice">Practice</a>
+        </div>
+      </nav>
+
+      <div class="views">
+        <!-- IPv4 calculate -->
+        <section class="view panel-box" id="view-calc" aria-labelledby="calc-title" hidden>
+          <h2 class="view-title" id="calc-title">IPv4 calculator</h2>
+          <div class="input-row">
+            <div class="field grow">
+              <label for="calc-address">Address</label>
+              <input class="input mono" id="calc-address" autocomplete="off" spellcheck="false" inputmode="decimal" aria-describedby="calc-address-msg">
+              <p class="hint" id="calc-address-msg">Add /26 or a mask after a space to set the prefix</p>
+            </div>
+            <div class="field prefix-field">
+              <label for="calc-prefix">Prefix or mask</label>
+              <input class="input mono" id="calc-prefix" autocomplete="off" spellcheck="false" aria-describedby="calc-prefix-msg">
+              <p class="hint" id="calc-prefix-msg">/26, 255.255.255.192 or a wildcard</p>
+            </div>
+          </div>
+
+          <div class="bits-card">
+            <div class="bits" id="calc-bits" aria-hidden="true"></div>
+            <div class="range-row">
+              <label for="calc-range">Prefix length</label>
+              <input type="range" class="slider" id="calc-range" min="0" max="32" step="1">
+              <output id="calc-range-out" for="calc-range" class="mono"></output>
+            </div>
+            <p class="hint bits-hint">Drag across the bits or use the slider to move the line between network and host bits</p>
+          </div>
+
+          <div class="facts-head">
+            <h3 class="section-title">Result</h3>
+            <button class="button small" type="button" data-copy="calc"><span>Copy result</span></button>
+          </div>
+          <p class="note" id="calc-note" hidden></p>
+          <dl class="facts" id="calc-facts"></dl>
+
+          <div class="calc-lower">
+            <section class="steps">
+              <h3 class="section-title">How it's worked out</h3>
+              <ol id="calc-steps"></ol>
+            </section>
+            <section class="compare">
+              <h3 class="section-title">Compare with another address</h3>
+              <div class="field">
+                <label for="compare-address">Another address</label>
+                <input class="input mono" id="compare-address" autocomplete="off" spellcheck="false" inputmode="decimal" placeholder="192.168.10.130">
+              </div>
+              <p class="compare-result" id="compare-result" aria-live="polite"></p>
+            </section>
+          </div>
+        </section>
+
+        <!-- IPv4 split -->
+        <section class="view panel-box" id="view-split" aria-labelledby="split-title" hidden>
+          <h2 class="view-title" id="split-title">Equal subnets</h2>
+          <p class="panel-intro">Divide a network into subnets of the same size (FLSM).</p>
+          <div class="input-row">
+            <div class="field grow">
+              <label for="split-network">Network</label>
+              <input class="input mono" id="split-network" autocomplete="off" spellcheck="false">
+            </div>
+            <fieldset class="field segmented-field">
+              <legend class="field-label">Split by</legend>
+              <div class="segmented">
+                <label><input type="radio" name="split-mode" value="count"><span>Number of subnets</span></label>
+                <label><input type="radio" name="split-mode" value="hosts"><span>Hosts per subnet</span></label>
+                <label><input type="radio" name="split-mode" value="prefix"><span>New prefix</span></label>
+              </div>
+            </fieldset>
+            <div class="field small-field">
+              <label for="split-value" id="split-value-label">Subnets</label>
+              <input class="input mono" id="split-value" autocomplete="off" spellcheck="false">
+            </div>
+          </div>
+          <p class="error" id="split-error" role="alert" hidden></p>
+          <div id="split-result">
+            <p class="summary" id="split-summary"></p>
+            <div class="table-head">
+              <p class="hint" id="split-count"></p>
+              <button class="button small" type="button" data-copy="split"><span>Copy table</span></button>
+            </div>
+            <div class="table-wrap">
+              <table class="data">
+                <thead><tr><th scope="col" class="n">#</th><th scope="col">Network</th><th scope="col">First host</th><th scope="col">Last host</th><th scope="col">Broadcast</th></tr></thead>
+                <tbody id="split-rows"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- IPv4 VLSM -->
+        <section class="view panel-box" id="view-vlsm" aria-labelledby="vlsm-title" hidden>
+          <h2 class="view-title" id="vlsm-title">VLSM</h2>
+          <p class="panel-intro">Give each LAN or link the smallest subnet that fits. The largest are placed first so every block stays aligned.</p>
+          <div class="input-row">
+            <div class="field grow">
+              <label for="vlsm-network">Network to divide</label>
+              <input class="input mono" id="vlsm-network" autocomplete="off" spellcheck="false">
+            </div>
+            <label class="check">
+              <input type="checkbox" id="vlsm-31">
+              <span>Use /31 for 2-host point-to-point links</span>
+            </label>
+          </div>
+
+          <div class="table-wrap requests-wrap">
+            <table class="requests">
+              <thead><tr>
+                <th scope="col">Name</th>
+                <th scope="col">Hosts needed</th>
+                <th scope="col">Router interface <span class="optional">optional</span></th>
+                <th scope="col"><span class="visually-hidden">Remove</span></th>
+              </tr></thead>
+              <tbody id="vlsm-requests"></tbody>
+            </table>
+          </div>
+          <div class="requests-actions">
+            <button class="button small" type="button" id="vlsm-add">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              Add subnet
+            </button>
+            <p class="hint">An interface like g0/0.10 becomes a router-on-a-stick subinterface for VLAN 10</p>
+          </div>
+
+          <p class="error" id="vlsm-error" role="alert" hidden></p>
+          <div id="vlsm-result">
+            <p class="summary" id="vlsm-summary"></p>
+            <div class="alloc" id="vlsm-bar" aria-hidden="true"></div>
+            <div class="alloc-scale mono" id="vlsm-scale" aria-hidden="true"></div>
+            <div class="table-head">
+              <button class="button small" type="button" id="vlsm-to-ios">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l6-5-6-5M12 19h8"/></svg>
+                Configure in IOS
+              </button>
+              <button class="button small" type="button" data-copy="vlsm"><span>Copy table</span></button>
+            </div>
+            <div class="table-wrap">
+              <table class="data">
+                <thead><tr>
+                  <th scope="col">Name</th>
+                  <th scope="col" class="n">Needed</th>
+                  <th scope="col" class="n">Usable</th>
+                  <th scope="col">Network</th>
+                  <th scope="col">Mask</th>
+                  <th scope="col">Gateway</th>
+                  <th scope="col">Last host</th>
+                  <th scope="col">Broadcast</th>
+                </tr></thead>
+                <tbody id="vlsm-rows"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- IPv4 summarize -->
+        <section class="view panel-box" id="view-summarize" aria-labelledby="summarize-title" hidden>
+          <h2 class="view-title" id="summarize-title">Route summary</h2>
+          <p class="panel-intro">Find one route that covers a list of networks, and check whether it also covers space you don't have.</p>
+          <div class="summarize-grid">
+            <div class="field">
+              <label for="sum-input">Networks, one per line</label>
+              <textarea class="input mono" id="sum-input" rows="8" spellcheck="false"></textarea>
+              <p class="error" id="sum-error" role="alert" hidden></p>
+            </div>
+            <div class="sum-result" id="sum-result" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <!-- IPv4 prefix table -->
+        <section class="view panel-box" id="view-prefixes" aria-labelledby="prefixes-title" hidden>
+          <h2 class="view-title" id="prefixes-title">IPv4 prefix table</h2>
+          <p class="panel-intro">Every prefix length with its mask and size. Select a row to open it in the IPv4 calculator.</p>
+          <div class="table-wrap">
+            <table class="data prefix-table">
+              <thead><tr>
+                <th scope="col">Prefix</th>
+                <th scope="col">Subnet mask</th>
+                <th scope="col">Wildcard</th>
+                <th scope="col" class="n">Addresses</th>
+                <th scope="col" class="n">Usable hosts</th>
+                <th scope="col">Notes</th>
+              </tr></thead>
+              <tbody id="prefix-rows"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- IPv6 calculate -->
+        <section class="view panel-box" id="view-v6calc" aria-labelledby="v6calc-title" hidden>
+          <h2 class="view-title" id="v6calc-title">IPv6 calculator</h2>
+          <div class="input-row">
+            <div class="field grow">
+              <label for="v6-address">Address</label>
+              <input class="input mono" id="v6-address" autocomplete="off" spellcheck="false" aria-describedby="v6-address-msg">
+              <p class="hint" id="v6-address-msg">Short or full form. Add /64 to set the prefix</p>
+            </div>
+            <div class="field small-field">
+              <label for="v6-prefix">Prefix length</label>
+              <input class="input mono" id="v6-prefix" autocomplete="off" spellcheck="false" inputmode="numeric" aria-describedby="v6-prefix-msg">
+              <p class="hint" id="v6-prefix-msg">/0 to /128</p>
+            </div>
+          </div>
+
+          <div class="bits-card">
+            <div class="bits hexgrid" id="v6-grid" aria-hidden="true"></div>
+            <div class="range-row">
+              <label for="v6-range">Prefix length</label>
+              <input type="range" class="slider" id="v6-range" min="0" max="128" step="1">
+              <output id="v6-range-out" for="v6-range" class="mono"></output>
+            </div>
+            <p class="hint bits-hint">Each hex digit is 4 bits. Drag across the digits or use the slider to move the prefix line</p>
+          </div>
+
+          <div class="facts-head">
+            <h3 class="section-title">Result</h3>
+            <button class="button small" type="button" data-copy="v6calc"><span>Copy result</span></button>
+          </div>
+          <p class="note" id="v6-note" hidden></p>
+          <dl class="facts" id="v6-facts"></dl>
+
+          <div class="calc-lower">
+            <section class="steps">
+              <h3 class="section-title">How it's worked out</h3>
+              <ol id="v6-steps"></ol>
+            </section>
+            <section class="compare">
+              <h3 class="section-title">Interface ID from a MAC (EUI-64)</h3>
+              <div class="field">
+                <label for="v6-mac">MAC address</label>
+                <input class="input mono" id="v6-mac" autocomplete="off" spellcheck="false" placeholder="0001.4295.a1b2" aria-describedby="v6-mac-msg">
+                <p class="hint" id="v6-mac-msg">Any format, including Cisco's 0001.4295.a1b2</p>
+              </div>
+              <ol class="eui-steps" id="v6-eui" aria-live="polite"></ol>
+            </section>
+          </div>
+        </section>
+
+        <!-- IPv6 subnetting -->
+        <section class="view panel-box" id="view-v6split" aria-labelledby="v6split-title" hidden>
+          <h2 class="view-title" id="v6split-title">IPv6 subnetting</h2>
+          <p class="panel-intro">Divide a prefix into smaller ones, such as a /48 site into /64 LANs.</p>
+          <div class="input-row">
+            <div class="field grow">
+              <label for="v6split-network">Prefix</label>
+              <input class="input mono" id="v6split-network" autocomplete="off" spellcheck="false">
+            </div>
+            <fieldset class="field segmented-field">
+              <legend class="field-label">Split by</legend>
+              <div class="segmented">
+                <label><input type="radio" name="v6split-mode" value="count"><span>Number of subnets</span></label>
+                <label><input type="radio" name="v6split-mode" value="prefix"><span>New prefix</span></label>
+              </div>
+            </fieldset>
+            <div class="field small-field">
+              <label for="v6split-value" id="v6split-value-label">New prefix</label>
+              <input class="input mono" id="v6split-value" autocomplete="off" spellcheck="false">
+            </div>
+          </div>
+          <p class="error" id="v6split-error" role="alert" hidden></p>
+          <div id="v6split-result">
+            <p class="summary" id="v6split-summary"></p>
+            <div class="table-head">
+              <p class="hint" id="v6split-count"></p>
+              <button class="button small" type="button" data-copy="v6split"><span>Copy table</span></button>
+            </div>
+            <div class="table-wrap">
+              <table class="data">
+                <thead><tr><th scope="col" class="n">#</th><th scope="col">Prefix</th><th scope="col">First address</th><th scope="col">Last address</th></tr></thead>
+                <tbody id="v6split-rows"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- Cisco IOS -->
+        <section class="view panel-box" id="view-ios" aria-labelledby="ios-title" hidden>
+          <h2 class="view-title" id="ios-title">IOS configuration</h2>
+          <p class="panel-intro">Fill in what the device needs and paste the result into the Packet Tracer CLI. Commands match the IOS 15 routers and 2960 switches in Packet Tracer.</p>
+          <div class="ios-layout">
+            <form class="ios-form" id="ios-form" autocomplete="off">
+              <div class="input-row">
+                <fieldset class="field">
+                  <legend class="field-label">Device</legend>
+                  <div class="segmented">
+                    <label><input type="radio" name="ios-device" value="router" data-key="device"><span>Router</span></label>
+                    <label><input type="radio" name="ios-device" value="switch" data-key="device"><span>Switch</span></label>
+                  </div>
+                </fieldset>
+                <div class="field grow">
+                  <label for="ios-hostname">Hostname</label>
+                  <input class="input mono" id="ios-hostname" data-key="hostname" spellcheck="false">
+                </div>
+              </div>
+
+              <details class="ios-section" open>
+                <summary><span class="section-title">Passwords and access</span></summary>
+                <div class="ios-grid">
+                  <div class="field"><label for="ios-enable">Enable secret</label><input class="input mono" id="ios-enable" data-key="enableSecret" spellcheck="false"></div>
+                  <div class="field"><label for="ios-console">Console password</label><input class="input mono" id="ios-console" data-key="consolePassword" spellcheck="false"></div>
+                  <div class="field"><label for="ios-vty">VTY (Telnet) password</label><input class="input mono" id="ios-vty" data-key="vtyPassword" spellcheck="false"></div>
+                  <div class="field wide"><label for="ios-banner">Banner (MOTD)</label><input class="input" id="ios-banner" data-key="banner"></div>
+                </div>
+                <div class="check-list">
+                  <label class="check"><input type="checkbox" data-key="encrypt"><span>Encrypt passwords in the config (service password-encryption)</span></label>
+                  <label class="check"><input type="checkbox" data-key="noLookup"><span>Don't try to resolve mistyped commands (no ip domain-lookup)</span></label>
+                  <label class="check"><input type="checkbox" data-key="ssh"><span>Allow remote access over SSH only</span></label>
+                </div>
+                <div class="ios-grid" data-when="ssh">
+                  <div class="field"><label for="ios-domain">Domain name</label><input class="input mono" id="ios-domain" data-key="domain" spellcheck="false"></div>
+                  <div class="field"><label for="ios-user">SSH username</label><input class="input mono" id="ios-user" data-key="sshUser" spellcheck="false"></div>
+                  <div class="field"><label for="ios-user-secret">SSH user secret</label><input class="input mono" id="ios-user-secret" data-key="sshSecret" spellcheck="false"></div>
+                </div>
+              </details>
+
+              <details class="ios-section" data-device="router" open>
+                <summary><span class="section-title">Interfaces</span></summary>
+                <p class="hint section-hint">IPv4 as 192.168.10.1/24. IPv6 as 2001:db8:acad:10::1/64, or a /64 prefix followed by eui-64. A name like g0/0.10 becomes a subinterface for VLAN 10.</p>
+                <div class="list" id="ios-interfaces"></div>
+                <div class="list-actions">
+                  <button class="button small" type="button" data-add="interfaces"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add interface</button>
+                  <button class="button small" type="button" id="ios-import">Import VLSM subnets</button>
+                </div>
+                <p class="hint" id="ios-import-msg" aria-live="polite"></p>
+                <div class="ios-grid">
+                  <div class="field"><label for="ios-dns">DNS server for DHCP pools</label><input class="input mono" id="ios-dns" data-key="dns" spellcheck="false" placeholder="8.8.8.8"></div>
+                </div>
+              </details>
+
+              <details class="ios-section" data-device="router" open>
+                <summary><span class="section-title">Routing</span></summary>
+                <p class="hint section-hint">Static routes take an IPv4 or IPv6 destination. The next hop is an address or an exit interface such as s0/0/0.</p>
+                <div class="list" id="ios-routes"></div>
+                <div class="list-actions">
+                  <button class="button small" type="button" data-add="routes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add static route</button>
+                </div>
+                <div class="check-list">
+                  <label class="check"><input type="checkbox" data-key="ospf"><span>Run OSPF on every interface with an IPv4 address</span></label>
+                  <label class="check"><input type="checkbox" data-key="ospf3"><span>Run OSPFv3 on every interface with an IPv6 address</span></label>
+                </div>
+                <div class="ios-grid" data-when="ospf|ospf3">
+                  <div class="field"><label for="ios-ospf-pid">Process ID</label><input class="input mono" id="ios-ospf-pid" data-key="ospfPid" inputmode="numeric"></div>
+                  <div class="field"><label for="ios-ospf-area">Area</label><input class="input mono" id="ios-ospf-area" data-key="ospfArea" inputmode="numeric"></div>
+                  <div class="field"><label for="ios-ospf-rid">Router ID</label><input class="input mono" id="ios-ospf-rid" data-key="routerId" placeholder="1.1.1.1" spellcheck="false"></div>
+                </div>
+              </details>
+
+              <details class="ios-section" data-device="switch" open>
+                <summary><span class="section-title">VLANs and ports</span></summary>
+                <p class="hint section-hint">Ports as f0/1-10 or f0/1-5, f0/7. Each VLAN's ports become access ports in that VLAN.</p>
+                <div class="list" id="ios-vlans"></div>
+                <div class="list-actions">
+                  <button class="button small" type="button" data-add="vlans"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add VLAN</button>
+                </div>
+                <div class="ios-grid">
+                  <div class="field"><label for="ios-trunk">Trunk ports</label><input class="input mono" id="ios-trunk" data-key="trunk" spellcheck="false" placeholder="g0/1"></div>
+                  <div class="field"><label for="ios-native">Native VLAN</label><input class="input mono" id="ios-native" data-key="native" inputmode="numeric" placeholder="1"></div>
+                  <div class="field"><label for="ios-unused">Unused ports to shut down</label><input class="input mono" id="ios-unused" data-key="unused" spellcheck="false" placeholder="f0/21-24"></div>
+                </div>
+              </details>
+
+              <details class="ios-section" data-device="switch" open>
+                <summary><span class="section-title">Management</span></summary>
+                <div class="ios-grid">
+                  <div class="field"><label for="ios-mgmt-vlan">Management VLAN</label><input class="input mono" id="ios-mgmt-vlan" data-key="mgmtVlan" inputmode="numeric"></div>
+                  <div class="field"><label for="ios-mgmt-ip">Switch address</label><input class="input mono" id="ios-mgmt-ip" data-key="mgmtIp" spellcheck="false" placeholder="192.168.99.2/24"></div>
+                  <div class="field"><label for="ios-gateway">Default gateway</label><input class="input mono" id="ios-gateway" data-key="gateway" spellcheck="false" placeholder="192.168.99.1"></div>
+                </div>
+              </details>
+            </form>
+
+            <aside class="ios-output" aria-labelledby="ios-output-title">
+              <div class="ios-output-head">
+                <h3 class="section-title" id="ios-output-title">Configuration</h3>
+                <button class="button small" type="button" data-copy="ios"><span>Copy</span></button>
+              </div>
+              <label class="check small-check"><input type="checkbox" data-key="wrap" form="ios-form"><span>Start with enable and configure terminal, end with write memory</span></label>
+              <ul class="warnings" id="ios-warnings" aria-live="polite"></ul>
+              <pre class="code" id="ios-code"></pre>
+            </aside>
+          </div>
+        </section>
+
+        <!-- Practice -->
+        <section class="view panel-box" id="view-practice" aria-labelledby="practice-title" hidden>
+          <h2 class="view-title" id="practice-title">Practice</h2>
+          <div class="input-row">
+            <div class="field">
+              <label for="practice-kind">Exercise</label>
+              <select class="input" id="practice-kind">
+                <optgroup label="IPv4">
+                  <option value="range">Network, broadcast and hosts</option>
+                  <option value="hosts">Mask for a number of hosts</option>
+                  <option value="mixed">IPv4, mixed</option>
+                </optgroup>
+                <optgroup label="IPv6">
+                  <option value="v6compress">Shorten an address</option>
+                  <option value="v6expand">Write an address in full</option>
+                  <option value="v6prefix">Find the network prefix</option>
+                  <option value="v6mixed">IPv6, mixed</option>
+                </optgroup>
+              </select>
+            </div>
+            <div class="field" id="practice-level-field">
+              <label for="practice-level">Prefixes</label>
+              <select class="input" id="practice-level">
+                <option value="easy">/24 to /30, last octet only</option>
+                <option value="any">/8 to /30, any octet</option>
+              </select>
+            </div>
+            <p class="score num" id="practice-score" aria-live="polite"></p>
+          </div>
+
+          <form class="exercise" id="practice-form" autocomplete="off">
+            <p class="question" id="practice-question"></p>
+            <div class="answers" id="practice-answers"></div>
+            <div class="exercise-actions">
+              <button class="button primary" type="submit" id="practice-check">Check answers</button>
+              <button class="button" type="button" id="practice-next">New exercise</button>
+              <p class="hint"><span class="kbd">Enter</span> checks, then moves to the next exercise</p>
+            </div>
+          </form>
+          <section class="steps practice-steps" id="practice-steps" hidden>
+            <h3 class="section-title">How it's worked out</h3>
+            <ol></ol>
+          </section>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
