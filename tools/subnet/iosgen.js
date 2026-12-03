@@ -1,0 +1,1397 @@
+// Cisco IOS configuration for a Packet Tracer lab: routers, 2960 switches
+// and Layer 3 switches (3560/3650). Pure functions, no DOM, so the
+// generator, the lab checks and the running-config reader can be tested.
+import * as ip from './ipv4.js';
+import * as v6 from './ipv6.js';
+
+export const TYPES = { router: 'Router', switch: 'Switch', l3switch: 'Layer 3 switch' };
+
+let idCounter = 0;
+export const newId = () => `d${Date.now().toString(36)}${(idCounter++).toString(36)}`;
+
+export function blankDevice(type = 'router', hostname = type === 'router' ? 'R1' : 'S1') {
+  return {
+    id: newId(),
+    type,
+    model: '3560',
+    hostname,
+    enableSecret: 'class',
+    consolePassword: 'cisco',
+    vtyPassword: 'cisco',
+    banner: 'Authorized access only',
+    encrypt: true,
+    noLookup: true,
+    ssh: false,
+    domain: 'its.local',
+    sshUser: 'admin',
+    sshSecret: 'cisco12345',
+    interfaces: [],
+    routes: [],
+    ospf: false,
+    ospf3: false,
+    rip: false,
+    eigrp: false,
+    ospfPid: '1',
+    ospfArea: '0',
+    eigrpAs: '1',
+    routerId: '',
+    passive: '',
+    exclude: '',
+    originate: false,
+    dns: '',
+    dns6: '',
+    dhcpDomain: '',
+    dhcpReserve: '10',
+    natMode: 'none',
+    natAcl: '1',
+    natPoolName: 'PUBLIC',
+    natPoolStart: '',
+    natPoolEnd: '',
+    natPoolPrefix: '/29',
+    natOverload: true,
+    forwards: [],
+    acls: [],
+    vlans: [],
+    trunk: '',
+    native: '',
+    allowed: '',
+    unused: '',
+    channels: [],
+    mgmtVlan: '1',
+    mgmtIp: '',
+    gateway: '',
+  };
+}
+
+export const BLANK_ROW = {
+  interfaces: { name: '', desc: '', v4: '', v6: '', ll: '', v6mode: 'slaac', nat: 'none', helper: '', dhcp: false },
+  routes: { dest: '', via: '' },
+  vlans: { id: '', name: '', ports: '' },
+  channels: { id: '', ports: '', protocol: 'lacp-active', mode: 'trunk', vlan: '' },
+  acls: { name: '', kind: 'extended', rules: '', apply: '' },
+  forwards: { proto: 'tcp', local: '', localPort: '', global: '', globalPort: '' },
+  links: { a: '', ai: '', b: '', bi: '' },
+};
+export const DEVICE_LISTS = ['interfaces', 'routes', 'vlans', 'channels', 'acls', 'forwards'];
+
+// Fills in fields added since a device was saved.
+export function normalizeDevice(device) {
+  const base = blankDevice(device.type in TYPES ? device.type : 'router', device.hostname ?? '');
+  const out = { ...base, ...device };
+  if (!(out.type in TYPES)) out.type = 'router';
+  for (const kind of DEVICE_LISTS) {
+    out[kind] = Array.isArray(out[kind]) ? out[kind].map((row) => ({ ...BLANK_ROW[kind], ...row })) : [];
+  }
+  return out;
+}
+
+export function defaultLab() {
+  const r1 = blankDevice('router', 'R1');
+  Object.assign(r1, {
+    interfaces: [
+      { ...BLANK_ROW.interfaces, name: 'g0/0.10', desc: 'Sales', v4: '192.168.10.1/24', v6: '2001:db8:acad:10::1/64', ll: 'fe80::1', nat: 'inside', dhcp: true },
+      { ...BLANK_ROW.interfaces, name: 'g0/0.20', desc: 'Office', v4: '192.168.20.1/24', v6: '2001:db8:acad:20::1/64', ll: 'fe80::1', nat: 'inside', dhcp: true },
+      { ...BLANK_ROW.interfaces, name: 'g0/0.99', desc: 'Management', v4: '192.168.99.1/24', nat: 'inside' },
+      { ...BLANK_ROW.interfaces, name: 's0/0/0', desc: 'Link to ISP', v4: '209.165.200.225/30', v6: '2001:db8:acad:ff::1/64', ll: 'fe80::1', nat: 'outside' },
+    ],
+    routes: [
+      { dest: '0.0.0.0/0', via: '209.165.200.226' },
+      { dest: '::/0', via: '2001:db8:acad:ff::2' },
+    ],
+    dns: '8.8.8.8',
+    natMode: 'interface',
+    acls: [{ name: 'ADMIN_ONLY', kind: 'standard', rules: 'remark Remote access from the management VLAN\npermit 192.168.99.0/24', apply: 'vty' }],
+  });
+  const s1 = blankDevice('switch', 'S1');
+  Object.assign(s1, {
+    vlans: [
+      { id: '10', name: 'Sales', ports: 'f0/1-10' },
+      { id: '20', name: 'Office', ports: 'f0/11-20' },
+      { id: '99', name: 'Management', ports: '' },
+      { id: '999', name: 'Native', ports: '' },
+    ],
+    trunk: 'g0/1',
+    native: '999',
+    unused: 'f0/21-24, g0/2',
+    mgmtVlan: '99',
+    mgmtIp: '192.168.99.2/24',
+    gateway: '192.168.99.1',
+  });
+  return {
+    devices: [r1, s1],
+    selected: r1.id,
+    links: [{ a: r1.id, ai: 'g0/0', b: s1.id, bi: 'g0/1' }],
+    wrap: true,
+  };
+}
+
+/* Names */
+
+const IFACE = {
+  g: 'GigabitEthernet', gi: 'GigabitEthernet', gig: 'GigabitEthernet', gigabitethernet: 'GigabitEthernet',
+  f: 'FastEthernet', fa: 'FastEthernet', fas: 'FastEthernet', fastethernet: 'FastEthernet',
+  s: 'Serial', se: 'Serial', ser: 'Serial', serial: 'Serial',
+  e: 'Ethernet', eth: 'Ethernet', ethernet: 'Ethernet',
+  lo: 'Loopback', loop: 'Loopback', loopback: 'Loopback',
+  vl: 'Vlan', vlan: 'Vlan',
+  te: 'TenGigabitEthernet', ten: 'TenGigabitEthernet', tengigabitethernet: 'TenGigabitEthernet',
+  po: 'Port-channel', 'port-channel': 'Port-channel',
+};
+const SHORT = {
+  GigabitEthernet: 'g', FastEthernet: 'f', Serial: 's', Ethernet: 'e', Loopback: 'lo',
+  Vlan: 'vlan ', TenGigabitEthernet: 'te', 'Port-channel': 'po',
+};
+
+export function expandInterface(text) {
+  const match = String(text).trim().match(/^([a-z-]+?)\s*(\d[\d/.:]*)$/i);
+  if (!match) return null;
+  const full = IFACE[match[1].toLowerCase()];
+  return full ? `${full}${match[2]}` : null;
+}
+
+export function shortInterface(full) {
+  const match = String(full).match(/^([A-Za-z-]+)(\d.*)$/);
+  if (!match) return full;
+  const short = SHORT[match[1]];
+  return short === undefined ? full : `${short}${match[2]}`;
+}
+
+const portKey = (full) => full.toLowerCase();
+
+function splitRange(part) {
+  const match = part.match(/^(.+\/)(\d+)\s*-\s*(?:\1)?(\d+)$/i) || part.match(/^(.+\/)(\d+)\s*-\s*\S+\/(\d+)$/i);
+  if (!match) return null;
+  return { prefix: match[1], start: Number(match[2]), end: Number(match[3]) };
+}
+
+// "f0/1-10, f0/15" -> "FastEthernet0/1 - 10 , FastEthernet0/15"
+export function expandRange(text) {
+  const parts = String(text).split(',').map((p) => p.trim()).filter(Boolean);
+  if (!parts.length) return null;
+  return parts.map((part) => {
+    const range = splitRange(part);
+    if (range) {
+      const start = expandInterface(`${range.prefix}${range.start}`);
+      if (!start || range.end < range.start) throw new Error(`${part} is not a valid port range`);
+      return range.end === range.start ? start : `${start} - ${range.end}`;
+    }
+    const single = expandInterface(part);
+    if (!single) throw new Error(`${part} is not a port name such as f0/1 or g0/1`);
+    return single;
+  }).join(' , ');
+}
+
+// "f0/1-3, g0/1" -> ['FastEthernet0/1', 'FastEthernet0/2', 'FastEthernet0/3', 'GigabitEthernet0/1']
+export function listPorts(text) {
+  const out = [];
+  for (const part of String(text).split(',').map((p) => p.trim()).filter(Boolean)) {
+    const range = splitRange(part);
+    if (range) {
+      const start = expandInterface(`${range.prefix}${range.start}`);
+      if (!start || range.end < range.start) throw new Error(`${part} is not a valid port range`);
+      if (range.end - range.start > 96) throw new Error(`${part} is too long a range`);
+      const base = start.slice(0, start.length - String(range.start).length);
+      for (let n = range.start; n <= range.end; n++) out.push(`${base}${n}`);
+    } else {
+      const single = expandInterface(part);
+      if (!single) throw new Error(`${part} is not a port name such as f0/1 or g0/1`);
+      out.push(single);
+    }
+  }
+  return out;
+}
+
+// ['FastEthernet0/1', 'FastEthernet0/2', 'FastEthernet0/5'] -> "f0/1-2, f0/5"
+export function compactPorts(fulls) {
+  const groups = [];
+  for (const full of fulls) {
+    const match = full.match(/^(.*\/)(\d+)$/);
+    const last = groups[groups.length - 1];
+    if (match && last && last.prefix === match[1] && Number(match[2]) === last.end + 1) last.end = Number(match[2]);
+    else if (match) groups.push({ prefix: match[1], start: Number(match[2]), end: Number(match[2]) });
+    else groups.push({ prefix: full, start: null, end: null });
+  }
+  return groups.map((g) => {
+    if (g.start === null) return shortInterface(g.prefix);
+    const first = shortInterface(`${g.prefix}${g.start}`);
+    return g.end > g.start ? `${first}-${g.end}` : first;
+  }).join(', ');
+}
+
+const poolName = (text) => text.trim().replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '').toUpperCase() || 'POOL';
+const isNumberIn = (text, min, max) => /^\d+$/.test(String(text).trim()) && Number(text) >= min && Number(text) <= max;
+const net4 = (info) => `${ip.format(info.network)}/${info.prefix}`;
+const net6 = (item) => `${v6.compress(v6.network(item.address, item.prefix))}/${item.prefix}`;
+
+/* Access lists */
+
+const ACL_RANGES = { standard: [[1, 99], [1300, 1999]], extended: [[100, 199], [2000, 2699]] };
+const PORT_NAMES = {
+  www: 80, http: 80, https: 443, ftp: 21, 'ftp-data': 20, telnet: 23, ssh: 22, smtp: 25, domain: 53, dns: 53,
+  pop3: 110, tftp: 69, bootps: 67, bootpc: 68, snmp: 161, ntp: 123, isakmp: 500,
+};
+const ICMP_TYPES = ['echo', 'echo-reply', 'unreachable', 'time-exceeded', 'redirect', 'traceroute', 'host-unreachable', 'net-unreachable'];
+const PROTOCOLS = ['ip', 'tcp', 'udp', 'icmp', 'eigrp', 'ospf', 'gre', 'ahp', 'esp', 'pim'];
+const IPV4_RE = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
+
+export function aclKind(name) {
+  if (!/^\d+$/.test(name)) return null;
+  const n = Number(name);
+  for (const [kind, ranges] of Object.entries(ACL_RANGES)) {
+    if (ranges.some(([lo, hi]) => n >= lo && n <= hi)) return kind;
+  }
+  return 'invalid';
+}
+
+function addressSpec(tokens, i, note) {
+  const t = tokens[i];
+  if (!t) throw new Error('an address is missing. Use any, host 192.168.10.5 or a network such as 192.168.10.0/24');
+  const fromNet = (address, prefix, next) => {
+    if (prefix === 0) return { text: 'any', next, any: true };
+    if (prefix === 32) return { text: `host ${ip.format(address)}`, next, network: address, prefix };
+    const net = ip.network(address, prefix);
+    if (net !== address) note(`${ip.format(address)} has host bits set for /${prefix}, so the rule matches ${ip.format(net)}/${prefix}`);
+    return { text: `${ip.format(net)} ${ip.format(ip.wildcardOf(prefix))}`, next, network: net, prefix };
+  };
+  if (t === 'any') return { text: 'any', next: i + 1, any: true };
+  if (t === 'host') return fromNet(ip.parseAddress(tokens[i + 1] ?? ''), 32, i + 2);
+  const slash = t.match(/^([\d.]+)\/(\d{1,2})$/);
+  if (slash) return fromNet(ip.parseAddress(slash[1]), ip.parsePrefix(slash[2]), i + 1);
+  if (IPV4_RE.test(t)) {
+    const address = ip.parseAddress(t);
+    const next = tokens[i + 1];
+    if (next && IPV4_RE.test(next)) {
+      const wild = ip.parseAddress(next);
+      const prefix = ip.prefixOfMask(~wild >>> 0);
+      if (prefix >= 0) return fromNet(address, prefix, i + 2);
+      const asMask = ip.prefixOfMask(wild);
+      if (asMask >= 0) {
+        note(`${next} is a subnet mask, but ACLs take a wildcard mask: using ${ip.format(ip.wildcardOf(asMask))}`);
+        return fromNet(address, asMask, i + 2);
+      }
+      return { text: `${ip.format(address)} ${ip.format(wild)}`, next: i + 2 };
+    }
+    return fromNet(address, 32, i + 1);
+  }
+  throw new Error(`${t} is not an address. Use any, host 192.168.10.5, 192.168.10.0/24 or 192.168.10.0 0.0.0.255`);
+}
+
+function portSpec(tokens, i) {
+  const op = tokens[i];
+  if (!['eq', 'neq', 'gt', 'lt', 'range'].includes(op)) return { text: '', next: i };
+  const count = op === 'range' ? 2 : 1;
+  const values = tokens.slice(i + 1, i + 1 + count);
+  if (values.length < count) throw new Error(`${op} needs ${count === 2 ? 'two port numbers' : 'a port number'}`);
+  const ports = values.map((v) => {
+    if (/^\d+$/.test(v) && Number(v) <= 65535) return v;
+    if (PORT_NAMES[v] !== undefined) return String(PORT_NAMES[v]);
+    throw new Error(`${v} is not a port number or a known name such as www or ssh`);
+  });
+  return { text: `${op} ${ports.join(' ')}`, next: i + 1 + count };
+}
+
+// One ACL rule in friendly syntax -> IOS syntax.
+export function parseAclRule(line, kind, note = () => {}) {
+  const tokens = line.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (/^\d+$/.test(tokens[0])) tokens.shift();
+  const action = tokens[0];
+  if (action === 'remark') return { text: `remark ${line.trim().replace(/^(\d+\s+)?remark\s*/i, '')}`, remark: true };
+  if (action !== 'permit' && action !== 'deny') throw new Error('start each rule with permit, deny or remark');
+  if (kind === 'standard') {
+    const src = addressSpec(tokens, 1, note);
+    const rest = tokens.slice(src.next);
+    if (rest.length && !(rest.length === 1 && rest[0] === 'log')) {
+      throw new Error(`standard ACLs only match the source address. "${rest.join(' ')}" needs an extended ACL`);
+    }
+    return { text: `${action} ${src.text}${rest.length ? ' log' : ''}`, action, src };
+  }
+  let proto = tokens[1];
+  if (!proto) throw new Error('add a protocol: ip, tcp, udp or icmp');
+  if (!PROTOCOLS.includes(proto) && !isNumberIn(proto, 0, 255)) {
+    if (IPV4_RE.test(proto) || proto === 'any' || proto === 'host' || proto.includes('/')) throw new Error('extended rules start with a protocol: permit ip, permit tcp, deny icmp...');
+    throw new Error(`${proto} is not a protocol. Use ip, tcp, udp or icmp`);
+  }
+  const ported = proto === 'tcp' || proto === 'udp';
+  const src = addressSpec(tokens, 2, note);
+  let i = src.next;
+  let srcPort = { text: '', next: i };
+  if (ported) { srcPort = portSpec(tokens, i); i = srcPort.next; }
+  const dst = addressSpec(tokens, i, note);
+  i = dst.next;
+  let dstPort = { text: '', next: i };
+  if (ported) { dstPort = portSpec(tokens, i); i = dstPort.next; }
+  const extra = [];
+  for (; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (proto === 'icmp' && ICMP_TYPES.includes(t) && !extra.length) extra.push(t);
+    else if (t === 'established' && proto === 'tcp') extra.push(t);
+    else if (t === 'log') extra.push(t);
+    else if (!ported && ['eq', 'gt', 'lt', 'neq', 'range'].includes(t)) throw new Error(`ports only apply to tcp or udp, not ${proto}`);
+    else throw new Error(`"${t}" isn't understood here`);
+  }
+  const text = [action, proto, src.text, srcPort.text, dst.text, dstPort.text, ...extra].filter(Boolean).join(' ');
+  return { text, action, proto, src, dst, dstPort: dstPort.text };
+}
+
+/* Shared parsing */
+
+function parseV4Host(text, where, warn) {
+  try {
+    const { address, prefix } = ip.parseCidr(text, { requirePrefix: true });
+    const info = ip.describe(address, prefix);
+    if (info.isNetworkAddress) {
+      warn(`${where}: ${ip.format(address)} is the network address of ${net4(info)}. Use a host address such as ${ip.format(info.first)}.`);
+      return null;
+    }
+    if (info.isBroadcastAddress) {
+      warn(`${where}: ${ip.format(address)} is the broadcast address of ${net4(info)}. Use a host address such as ${ip.format(info.last)}.`);
+      return null;
+    }
+    return info;
+  } catch (error) {
+    warn(`${where}: ${error.message}`);
+    return null;
+  }
+}
+
+function portSet(text, where, warn) {
+  if (!String(text).trim()) return [];
+  try { return listPorts(text); } catch (error) { warn(`${where}: ${error.message}`); return []; }
+}
+
+/* The generator */
+
+const CHANNEL_MODES = {
+  'lacp-active': ['active', 'LACP'],
+  'lacp-passive': ['passive', 'LACP'],
+  'pagp-desirable': ['desirable', 'PAgP'],
+  'pagp-auto': ['auto', 'PAgP'],
+  on: ['on', 'static'],
+};
+
+// Builds one device. Returns the config lines, warnings and a summary of
+// ports and addresses that the lab checks and verify commands use.
+export function analyze(d) {
+  const warnings = [];
+  const warn = (text) => warnings.push(text);
+  const L = [];
+  const type = d.type in TYPES ? d.type : 'router';
+  const isRouter = type === 'router';
+  const isSwitch = type === 'switch';
+  const isL3 = type === 'l3switch';
+  const is3560 = isL3 && d.model !== '3650';
+  const info = {
+    id: d.id,
+    hostname: d.hostname.trim() || '(no name)',
+    type,
+    ports: new Map(),
+    addresses: [],
+    vlans: new Set(['1']),
+    pools: [],
+    pools6: [],
+    helpers: [],
+    routes: [],
+    features: new Set(),
+    protocols: { ospf: d.ospf && !isSwitch, ospf3: d.ospf3 && !isSwitch, rip: d.rip && !isSwitch, eigrp: d.eigrp && !isSwitch },
+    ospfArea: (d.ospfArea || '0').trim() || '0',
+    eigrpAs: (d.eigrpAs || '1').trim() || '1',
+    passive: new Set(),
+    excluded: new Set(),
+    nat: null,
+    mgmt: null,
+    gateway: null,
+    native: (d.native || '').trim() || '1',
+    allowed: (d.allowed || '').trim(),
+    ssh: d.ssh,
+    sshUser: d.sshUser.trim(),
+    aclApplied: [],
+    acls: [],
+  };
+  const setPort = (full, data) => {
+    const key = portKey(full);
+    const previous = info.ports.get(key);
+    if (previous && previous.role !== data.role && !(previous.role === 'routed' && data.role === 'parent')) {
+      const what = (role) => ({ channel: 'an EtherChannel member', unused: 'an unused port', access: 'an access port', trunk: 'a trunk port', routed: 'a routed port', svi: 'a VLAN interface' })[role] || `a ${role} port`;
+      warn(`${shortInterface(full)} is set up twice, as ${what(previous.role)} and as ${what(data.role)}`);
+    }
+    info.ports.set(key, { ...(previous || {}), ...data, name: full });
+  };
+
+  /* Hostname, passwords, lines */
+  const hostname = d.hostname.trim();
+  if (hostname) {
+    if (!/^[a-zA-Z][\w-]*$/.test(hostname)) warn('Hostname: start with a letter and use only letters, digits, - and _');
+    else L.push(`hostname ${hostname}`);
+  } else warn('Hostname: give the device a name, such as R1 or S1');
+  if (d.noLookup) L.push('no ip domain-lookup');
+  for (const [key, label] of [['enableSecret', 'Enable secret'], ['consolePassword', 'Console password'], ['vtyPassword', 'VTY password'], ['sshSecret', 'SSH user secret']]) {
+    if (/\s/.test(d[key].trim())) warn(`${label}: spaces would become part of the password`);
+  }
+  if (d.enableSecret.trim()) L.push(`enable secret ${d.enableSecret.trim()}`);
+  if (d.encrypt) L.push('service password-encryption');
+  if (d.banner.trim()) {
+    const delimiter = d.banner.includes('#') ? '$' : '#';
+    L.push(`banner motd ${delimiter}${d.banner.trim()}${delimiter}`);
+  }
+  L.push('!');
+  if (isL3) L.push('ip routing', '!');
+
+  /* Access lists: parsed first, because interfaces and VTY lines refer to them. */
+  const aclApply = new Map();
+  const vtyAcls = [];
+  const aclLines = [];
+  const aclNames = new Set();
+  if (!isSwitch) {
+    d.acls.forEach((acl, index) => {
+      const name = acl.name.trim();
+      const where = name ? `ACL ${name}` : `ACL ${index + 1}`;
+      if (!name) { if (acl.rules.trim()) warn(`${where}: give it a number or a name`); return; }
+      const numbered = /^\d+$/.test(name);
+      const kind = acl.kind === 'standard' ? 'standard' : 'extended';
+      if (numbered) {
+        const actual = aclKind(name);
+        if (actual === 'invalid') { warn(`${where}: standard ACLs are numbered 1-99 or 1300-1999, extended 100-199 or 2000-2699`); return; }
+        if (actual !== kind) { warn(`${where}: ${name} is a ${actual} ACL number. Use ${kind === 'standard' ? '1-99' : '100-199'} for ${kind} ACLs, or a name`); return; }
+      } else if (!/^[A-Za-z][\w-]*$/.test(name)) {
+        warn(`${where}: names start with a letter and use only letters, digits, - and _`);
+        return;
+      }
+      if (aclNames.has(name.toLowerCase())) { warn(`${where}: two ACLs share this name`); return; }
+      aclNames.add(name.toLowerCase());
+      const rules = [];
+      let permits = 0;
+      acl.rules.split('\n').forEach((raw, lineIndex) => {
+        if (!raw.trim()) return;
+        try {
+          const rule = parseAclRule(raw, kind, (text) => warn(`${where}, line ${lineIndex + 1}: ${text}`));
+          if (rule.action === 'permit') permits++;
+          rules.push(rule);
+        } catch (error) {
+          warn(`${where}, line ${lineIndex + 1}: ${error.message}`);
+        }
+      });
+      if (!rules.some((r) => !r.remark)) { warn(`${where}: add at least one permit or deny rule`); return; }
+      if (!permits) warn(`${where}: every ACL ends with an invisible "deny any", so with only deny rules it blocks everything. End with ${kind === 'standard' ? 'permit any' : 'permit ip any any'}.`);
+      if (numbered) for (const rule of rules) aclLines.push(`access-list ${name} ${rule.text}`);
+      else aclLines.push(`ip access-list ${kind} ${name}`, ...rules.map((r) => ` ${r.text}`), ' exit');
+      aclLines.push('!');
+      info.acls.push({ name, kind, rules });
+      info.features.add('acl');
+      for (const target of acl.apply.split(',').map((t) => t.trim()).filter(Boolean)) {
+        const parts = target.split(/\s+/);
+        if (/^vty$/i.test(parts[0])) {
+          if (parts[1] && !/^in$/i.test(parts[1])) warn(`${where}: VTY lines only filter incoming sessions, so use "vty" or "vty in"`);
+          vtyAcls.push(name);
+          continue;
+        }
+        const full = expandInterface(parts[0]);
+        const dir = (parts[1] || '').toLowerCase();
+        if (!full || !['in', 'out'].includes(dir) || parts.length > 2) {
+          warn(`${where}: "${target}" should be an interface and a direction, such as g0/0 in, or vty`);
+          continue;
+        }
+        const key = portKey(full);
+        const list = aclApply.get(key) || [];
+        if (list.some((entry) => entry.dir === dir)) warn(`${where}: ${shortInterface(full)} already has an ACL ${dir}bound. An interface takes one ACL per direction.`);
+        list.push({ name, dir, full });
+        aclApply.set(key, list);
+      }
+    });
+  }
+
+  /* Console and VTY lines */
+  if (d.consolePassword.trim()) L.push('line console 0', ` password ${d.consolePassword.trim()}`, ' login', ' exit', '!');
+  const vty = isRouter ? '0 4' : '0 15';
+  const vtyLines = [];
+  if (vtyAcls.length > 1) warn(`VTY lines: only one ACL can filter them, but ${vtyAcls.join(' and ')} both say vty`);
+  if (d.ssh) {
+    if (!d.domain.trim()) warn('SSH: a domain name is needed to generate the RSA keys');
+    if (!d.sshUser.trim() || !d.sshSecret.trim()) warn('SSH: set a username and secret, or nobody can log in');
+    if (!hostname) warn('SSH: the RSA keys need a hostname other than the default');
+    if (d.domain.trim()) L.push(`ip domain-name ${d.domain.trim()}`);
+    if (d.sshUser.trim() && d.sshSecret.trim()) L.push(`username ${d.sshUser.trim()} secret ${d.sshSecret.trim()}`);
+    L.push('crypto key generate rsa general-keys modulus 1024', 'ip ssh version 2', '!');
+    vtyLines.push(' login local', ' transport input ssh');
+    info.features.add('ssh');
+  } else if (d.vtyPassword.trim()) {
+    vtyLines.push(` password ${d.vtyPassword.trim()}`, ' login');
+  }
+  if (vtyAcls.length) vtyLines.push(` access-class ${vtyAcls[0]} in`);
+  if (vtyLines.length) L.push(`line vty ${vty}`, ...vtyLines, ' exit', '!');
+
+  /* VLANs */
+  const vlanIds = [];
+  if (!isRouter) {
+    d.vlans.forEach((vlan, i) => {
+      const id = vlan.id.trim();
+      if (!id) { if (vlan.name.trim() || vlan.ports.trim()) warn(`VLAN ${i + 1}: enter its ID`); return; }
+      if (!isNumberIn(id, 1, 4094)) { warn(`VLAN ${id}: IDs go from 1 to 4094`); return; }
+      if (Number(id) >= 1002 && Number(id) <= 1005) { warn(`VLAN ${id}: 1002 to 1005 are reserved`); return; }
+      if (vlanIds.includes(id)) { warn(`VLAN ${id} is in the list twice`); return; }
+      vlanIds.push(id);
+      info.vlans.add(id);
+      if (id === '1') return;
+      L.push(`vlan ${id}`);
+      if (vlan.name.trim()) L.push(` name ${vlan.name.trim().replace(/\s+/g, '_')}`);
+      L.push(' exit');
+    });
+    if (vlanIds.length) { L.push('!'); info.features.add('vlan'); }
+  }
+
+  if (aclLines.length) L.push(...aclLines);
+
+  /* Routed interfaces (routers and Layer 3 switches) */
+  const ifaces = [];
+  const seenNets = new Map();
+  const anyIpv6Route = d.routes.some((r) => r.dest.includes(':'));
+  if (!isSwitch) {
+    d.interfaces.forEach((entry, i) => {
+      const label = entry.name.trim() || `Interface ${i + 1}`;
+      const full = expandInterface(entry.name);
+      if (!full) {
+        warn(entry.name.trim() ? `${label}: not an interface name such as g0/0, s0/0/0, g0/0.10 or vlan 10` : `Interface ${i + 1}: enter its name, such as g0/0`);
+        return;
+      }
+      const item = { entry, full, label: shortInterface(full) };
+      item.sub = full.match(/^(.*)\.(\d+)$/);
+      item.svi = /^Vlan\d+$/.test(full);
+      if (isRouter && item.svi) warn(`${item.label}: VLAN interfaces belong on switches. On a router, use a subinterface such as g0/0.10`);
+      if (isL3 && item.sub) warn(`${item.label}: Layer 3 switches use VLAN interfaces (vlan 10) instead of subinterfaces`);
+      if (ifaces.some((other) => other.full === full)) { warn(`${item.label} is in the list twice`); return; }
+      const v4text = entry.v4.trim();
+      if (/^dhcp$/i.test(v4text)) item.dhcpClient = true;
+      else if (v4text) {
+        item.v4 = parseV4Host(v4text, item.label, warn);
+        if (item.v4) {
+          const key = net4(item.v4);
+          if (seenNets.has(key)) warn(`${seenNets.get(key)} and ${item.label} are both in ${key}. Each interface needs its own subnet.`);
+          seenNets.set(key, item.label);
+          info.addresses.push({ iface: item.label, full, info: item.v4 });
+        }
+      }
+      const v6text = entry.v6.trim();
+      if (/^autoconfig$/i.test(v6text)) item.v6auto = 'autoconfig';
+      else if (/^dhcp$/i.test(v6text)) item.v6auto = 'dhcp';
+      else if (v6text) {
+        const match = v6text.match(/^(.*?)\s+eui-?64$/i);
+        try {
+          const { address, prefix } = v6.parseCidr(match ? match[1] : v6text, { requirePrefix: true });
+          if (match && prefix !== 64) warn(`${item.label}: EUI-64 needs a /64 prefix`);
+          else if (!match && prefix === 64 && (address & ((1n << 64n) - 1n)) === 0n) warn(`${item.label}: ${v6.compress(address)} has an all-zero interface ID. Give the interface a host part such as ::1, or add eui-64.`);
+          item.v6 = { address: match ? v6.network(address, prefix) : address, prefix, eui: Boolean(match) };
+        } catch (error) {
+          warn(`${item.label}: ${error.message}`);
+        }
+      }
+      if (entry.ll.trim()) {
+        try {
+          const ll = v6.parseAddress(entry.ll);
+          if (v6.network(ll, 10) !== v6.parseAddress('fe80::')) warn(`${item.label}: a link-local address starts with fe80, for example fe80::1`);
+          else item.ll = ll;
+        } catch (error) {
+          warn(`${item.label}: ${error.message}`);
+        }
+      }
+      if (entry.dhcp && !item.v4) warn(`${item.label}: a DHCP pool needs a fixed IPv4 address on the interface`);
+      if (entry.helper.trim()) {
+        try {
+          item.helper = ip.parseAddress(entry.helper);
+          info.helpers.push({ iface: item.label, address: item.helper });
+          if (entry.dhcp) warn(`${item.label}: it has both a DHCP pool and a relay. Pick one: the pool hands out addresses here, the relay forwards requests to another server.`);
+        } catch (error) {
+          warn(`${item.label}, DHCP relay: ${error.message}`);
+        }
+      }
+      ifaces.push(item);
+    });
+  }
+  const anyV6 = ifaces.some((i) => i.v6 || i.ll || i.v6auto) || anyIpv6Route;
+  if (anyV6 && !isSwitch) {
+    L.push('ipv6 unicast-routing', '!');
+    info.features.add('ipv6');
+  }
+
+  // Routing protocol scope, needed while writing interfaces (OSPFv3 is configured per interface).
+  info.excluded = new Set(portSet(d.exclude, 'Interfaces left out of routing', warn).map(portKey));
+  const passiveFulls = portSet(d.passive, 'Passive interfaces', warn);
+  info.passive = new Set(passiveFulls.map(portKey));
+  const pid = (d.ospfPid || '1').trim() || '1';
+  const area = info.ospfArea;
+  const anyOspf = info.protocols.ospf || info.protocols.ospf3;
+  if (anyOspf && !isNumberIn(pid, 1, 65535)) warn('OSPF: the process ID is a number from 1 to 65535');
+  if (anyOspf && !/^(\d+|\d+\.\d+\.\d+\.\d+)$/.test(area)) warn('OSPF: the area is a number such as 0');
+  let routerId = d.routerId.trim();
+  if (routerId) {
+    try { ip.parseAddress(routerId); } catch { warn('Router ID: write it like an IPv4 address, such as 1.1.1.1'); routerId = ''; }
+  }
+  info.routerId = routerId;
+
+  if (info.protocols.ospf3) {
+    if (!ifaces.some((i) => i.v6 || i.ll)) warn('OSPFv3: no interface has an IPv6 address');
+    L.push(`ipv6 router ospf ${pid}`);
+    if (routerId) L.push(` router-id ${routerId}`);
+    else if (!ifaces.some((i) => i.v4)) warn('OSPFv3: set a router ID. Without any IPv4 address the router cannot pick one');
+    for (const full of passiveFulls) L.push(` passive-interface ${full}`);
+    if (d.originate) {
+      if (d.routes.some((r) => /^::\/0$/.test(r.dest.trim()))) L.push(' default-information originate');
+    }
+    L.push(' exit', '!');
+    info.features.add('ospf3');
+  }
+
+  /* NAT roles, needed while writing interfaces */
+  const natOn = isRouter && (d.natMode !== 'none' || d.forwards.some((f) => f.local.trim()));
+  const declared = new Set(ifaces.map((i) => portKey(i.full)));
+  const parents = new Map();
+  const pools6 = [];
+  for (const item of ifaces) {
+    const { entry, full } = item;
+    if (item.sub) {
+      const parentKey = portKey(item.sub[1]);
+      if (!parents.has(parentKey)) {
+        parents.set(parentKey, []);
+        if (!declared.has(parentKey)) L.push(`interface ${item.sub[1]}`, ' no shutdown', ' exit', '!');
+      }
+      parents.get(parentKey).push({ vlan: item.sub[2], v4: item.v4, label: item.label });
+      if (!isNumberIn(item.sub[2], 1, 4094)) warn(`${item.label}: the subinterface number is used as the VLAN ID, from 1 to 4094`);
+    }
+    L.push(`interface ${full}`);
+    if (item.sub) L.push(` encapsulation dot1Q ${item.sub[2]}`);
+    if (entry.desc.trim()) L.push(` description ${entry.desc.trim()}`);
+    const routed = isL3 && !item.svi && !/^(Loopback|Port-channel)/.test(full);
+    if (routed) L.push(' no switchport');
+    if (item.svi && isL3 && !info.vlans.has(full.slice(4))) warn(`${item.label}: VLAN ${full.slice(4)} isn't in the VLAN list, so the interface stays down`);
+    if (item.v4) L.push(` ip address ${ip.format(item.v4.address)} ${ip.format(item.v4.mask)}`);
+    if (item.dhcpClient) L.push(' ip address dhcp');
+    if (item.helper !== undefined) L.push(` ip helper-address ${ip.format(item.helper)}`);
+    if (isRouter && entry.nat !== 'none' && natOn) L.push(` ip nat ${entry.nat}`);
+    for (const apply of aclApply.get(portKey(full)) || []) {
+      L.push(` ip access-group ${apply.name} ${apply.dir}`);
+      info.aclApplied.push(apply);
+    }
+    aclApply.delete(portKey(full));
+    if (item.v6) L.push(` ipv6 address ${v6.compress(item.v6.address)}/${item.v6.prefix}${item.v6.eui ? ' eui-64' : ''}`);
+    if (item.v6auto) L.push(` ipv6 address ${item.v6auto}`);
+    if (item.ll) L.push(` ipv6 address ${v6.compress(item.ll)} link-local`);
+    if (item.v6 && entry.v6mode !== 'slaac') {
+      const stateful = entry.v6mode === 'stateful';
+      if (item.v6.prefix !== 64) warn(`${item.label}: SLAAC and DHCPv6 clients expect a /64 prefix`);
+      let name = `${poolName(entry.desc || entry.name)}_V6`;
+      while (pools6.some((p) => p.name === name)) name += '_2';
+      pools6.push({ name, stateful, item });
+      L.push(stateful ? ' ipv6 nd managed-config-flag' : ' ipv6 nd other-config-flag');
+      if (stateful) L.push(' ipv6 nd prefix default no-autoconfig');
+      L.push(` ipv6 dhcp server ${name}`);
+    }
+    if (info.protocols.ospf3 && (item.v6 || item.ll) && !info.excluded.has(portKey(full))) L.push(` ipv6 ospf ${pid} area ${area}`);
+    if (!item.sub) L.push(' no shutdown');
+    L.push(' exit', '!');
+    if (item.sub) continue;
+    setPort(full, { role: item.svi ? 'svi' : 'routed', v4: item.v4, v6: item.v6, label: item.label, nat: entry.nat });
+  }
+  for (const [key, subs] of parents) {
+    const existing = info.ports.get(key);
+    const full = existing?.name || ifaces.find((i) => i.sub && portKey(i.sub[1]) === key).sub[1];
+    setPort(full, { role: existing ? 'routed' : 'parent', subs, label: shortInterface(full) });
+    info.features.add('subinterfaces');
+  }
+  // ACLs applied to interfaces that aren't in the list.
+  for (const list of aclApply.values()) {
+    const full = list[0].full;
+    L.push(`interface ${full}`, ...list.map((a) => ` ip access-group ${a.name} ${a.dir}`), ' exit', '!');
+    info.aclApplied.push(...list);
+    if (isRouter) warn(`${shortInterface(full)}: an ACL is applied here but the interface isn't in the list, so it has no address and stays shut down`);
+  }
+  info.ifaces = ifaces;
+
+  /* Switch ports */
+  if (!isRouter) {
+    for (const vlan of d.vlans) {
+      const id = vlan.id.trim();
+      if (!vlanIds.includes(id) || !vlan.ports.trim()) continue;
+      try {
+        L.push(`interface range ${expandRange(vlan.ports)}`, ' switchport mode access', ` switchport access vlan ${id}`, ' exit', '!');
+        for (const port of listPorts(vlan.ports)) setPort(port, { role: 'access', vlan: id });
+      } catch (error) {
+        warn(`VLAN ${id}: ${error.message}`);
+      }
+    }
+    const native = (d.native || '').trim();
+    const trunkLines = [];
+    if (is3560) trunkLines.push(' switchport trunk encapsulation dot1q');
+    trunkLines.push(' switchport mode trunk');
+    if (native && native !== '1') {
+      if (!isNumberIn(native, 1, 4094)) warn('Native VLAN: IDs go from 1 to 4094');
+      else {
+        if (!info.vlans.has(native)) warn(`Native VLAN ${native} isn't in the VLAN list`);
+        trunkLines.push(` switchport trunk native vlan ${native}`);
+      }
+    }
+    if (info.allowed) {
+      if (!/^\d+(-\d+)?(,\d+(-\d+)?)*$/.test(info.allowed.replace(/\s+/g, ''))) warn('Allowed VLANs: write them as 10,20,99 or 10-20');
+      else trunkLines.push(` switchport trunk allowed vlan ${info.allowed.replace(/\s+/g, '')}`);
+    }
+    if (d.trunk.trim()) {
+      try {
+        L.push(`interface range ${expandRange(d.trunk)}`, ...trunkLines, ' exit', '!');
+        for (const port of listPorts(d.trunk)) setPort(port, { role: 'trunk' });
+        info.features.add('trunk');
+      } catch (error) {
+        warn(`Trunk ports: ${error.message}`);
+      }
+    }
+
+    /* EtherChannel */
+    const channelIds = new Set();
+    d.channels.forEach((channel, i) => {
+      const id = channel.id.trim();
+      const where = id ? `EtherChannel ${id}` : `EtherChannel ${i + 1}`;
+      if (!id && !channel.ports.trim()) return;
+      if (!isNumberIn(id, 1, isSwitch ? 6 : 48)) { warn(`${where}: the channel number goes from 1 to ${isSwitch ? 6 : 48}`); return; }
+      if (channelIds.has(id)) { warn(`${where} is in the list twice`); return; }
+      channelIds.add(id);
+      let ports;
+      try { ports = listPorts(channel.ports); } catch (error) { warn(`${where}: ${error.message}`); return; }
+      if (ports.length < 2) warn(`${where}: bundle at least two ports`);
+      if (ports.length > 8) warn(`${where}: a channel takes up to 8 active ports`);
+      const [mode, protocol] = CHANNEL_MODES[channel.protocol] || CHANNEL_MODES['lacp-active'];
+      L.push(`interface range ${expandRange(channel.ports)}`, ' shutdown', ` channel-group ${id} mode ${mode}`, ' no shutdown', ' exit', '!');
+      L.push(`interface Port-channel${id}`);
+      if (channel.mode === 'access') {
+        const vlan = channel.vlan.trim() || '1';
+        if (!info.vlans.has(vlan)) warn(`${where}: VLAN ${vlan} isn't in the VLAN list`);
+        L.push(' switchport mode access', ` switchport access vlan ${vlan}`);
+      } else {
+        L.push(...trunkLines);
+      }
+      L.push(' exit', '!');
+      for (const port of ports) setPort(port, { role: 'channel', channel: id, mode, protocol, chMode: channel.mode, vlan: channel.vlan.trim() || '1' });
+      info.features.add('etherchannel');
+    });
+
+    if (d.unused.trim()) {
+      try {
+        L.push(`interface range ${expandRange(d.unused)}`, ' shutdown', ' exit', '!');
+        for (const port of listPorts(d.unused)) setPort(port, { role: 'unused' });
+      } catch (error) {
+        warn(`Unused ports: ${error.message}`);
+      }
+    }
+  }
+
+  /* 2960 management address */
+  if (isSwitch) {
+    const mgmtVlan = (d.mgmtVlan || '').trim() || '1';
+    if (d.mgmtIp.trim()) {
+      const address = parseV4Host(d.mgmtIp, 'Switch address', warn);
+      if (!isNumberIn(mgmtVlan, 1, 4094)) warn('Management VLAN: IDs go from 1 to 4094');
+      else if (address) {
+        if (!info.vlans.has(mgmtVlan)) warn(`Management VLAN ${mgmtVlan} isn't in the VLAN list. Add it, or the VLAN interface stays down.`);
+        L.push(`interface vlan ${mgmtVlan}`, ` ip address ${ip.format(address.address)} ${ip.format(address.mask)}`, ' no shutdown', ' exit', '!');
+        info.mgmt = { vlan: mgmtVlan, v4: address };
+        info.addresses.push({ iface: `vlan ${mgmtVlan}`, full: `Vlan${mgmtVlan}`, info: address });
+        if (d.gateway.trim()) {
+          try {
+            const gw = ip.parseAddress(d.gateway);
+            if (!ip.contains(address.network, address.prefix, gw)) warn(`Default gateway ${ip.format(gw)} is outside ${net4(address)}, so the switch can't reach it`);
+            else if (gw === address.address) warn('Default gateway: that is the switch\'s own address. Use the router\'s address on this VLAN');
+            L.push(`ip default-gateway ${ip.format(gw)}`, '!');
+            info.gateway = gw;
+          } catch (error) {
+            warn(`Default gateway: ${error.message}`);
+          }
+        }
+      }
+    } else if (d.gateway.trim()) warn('Default gateway: the switch also needs its own address to use one');
+  }
+
+  /* DHCP pools */
+  if (!isSwitch) {
+    let dns = '';
+    if (d.dns.trim()) {
+      try { dns = ip.format(ip.parseAddress(d.dns)); } catch (error) { warn(`DNS server: ${error.message}`); }
+    }
+    const domainName = d.dhcpDomain.trim();
+    const reserveText = (d.dhcpReserve || '').trim() || '0';
+    let reserve = 0;
+    if (!isNumberIn(reserveText, 0, 1000)) warn('DHCP: the number of reserved addresses is a whole number, such as 10');
+    else reserve = Number(reserveText);
+    const names = new Set();
+    for (const item of ifaces) {
+      if (!item.entry.dhcp || !item.v4) continue;
+      if (item.v4.prefix > 30) { warn(`${item.label}: a /${item.v4.prefix} has no room for DHCP clients`); continue; }
+      let name = poolName(item.entry.desc || item.entry.name);
+      while (names.has(name)) name += '_2';
+      names.add(name);
+      const { first, last, address, network, mask } = item.v4;
+      const end = Math.min(first + reserve - 1, last);
+      if (reserve > 0) {
+        L.push(end > first ? `ip dhcp excluded-address ${ip.format(first)} ${ip.format(end)}` : `ip dhcp excluded-address ${ip.format(first)}`);
+        if (reserve >= item.v4.usable) warn(`${item.label}: reserving ${reserve} addresses leaves none for DHCP clients in a /${item.v4.prefix}`);
+      }
+      if (reserve === 0 || address < first || address > end) L.push(`ip dhcp excluded-address ${ip.format(address)}`);
+      L.push(`ip dhcp pool ${name}`, ` network ${ip.format(network)} ${ip.format(mask)}`, ` default-router ${ip.format(address)}`);
+      if (dns) L.push(` dns-server ${dns}`);
+      if (domainName) L.push(` domain-name ${domainName}`);
+      L.push(' exit', '!');
+      info.pools.push({ name, network, prefix: item.v4.prefix, iface: item.label });
+      info.features.add('dhcp');
+    }
+    let dns6 = '';
+    if (d.dns6.trim()) {
+      try { dns6 = v6.compress(v6.parseAddress(d.dns6)); } catch (error) { warn(`IPv6 DNS server: ${error.message}`); }
+    }
+    for (const pool of pools6) {
+      L.push(`ipv6 dhcp pool ${pool.name}`);
+      if (pool.stateful) L.push(` address prefix ${net6(pool.item.v6)}`);
+      if (dns6) L.push(` dns-server ${dns6}`);
+      if (domainName) L.push(` domain-name ${domainName}`);
+      L.push(' exit', '!');
+      if (!pool.stateful && !dns6 && !domainName) warn(`${pool.item.label}: stateless DHCPv6 only hands out a DNS server and domain name. Fill in at least one in the DHCP section.`);
+      info.pools6.push({ name: pool.name, stateful: pool.stateful, iface: pool.item.label });
+      info.features.add(pool.stateful ? 'dhcpv6-stateful' : 'dhcpv6-stateless');
+    }
+  }
+  if (info.helpers.length) info.features.add('relay');
+
+  /* NAT */
+  if (natOn) {
+    const inside = ifaces.filter((i) => i.entry.nat === 'inside');
+    const outside = ifaces.filter((i) => i.entry.nat === 'outside');
+    info.nat = { inside: inside.map((i) => i.label), outside: outside.map((i) => i.label), mode: d.natMode, forwards: [] };
+    info.features.add('nat');
+    if (!outside.length) warn('NAT: mark the interface facing the internet as NAT outside');
+    if (outside.length > 1) warn('NAT: more than one interface is NAT outside. Usually only the one facing the ISP is.');
+    const out = outside[0];
+    if (d.natMode !== 'none') {
+      if (!inside.length) warn('NAT: mark the LAN interfaces as NAT inside');
+      let acl = d.natAcl.trim() || '1';
+      const defined = info.acls.find((a) => a.name.toLowerCase() === acl.toLowerCase());
+      if (!defined) {
+        const numbered = /^\d+$/.test(acl);
+        if (numbered && aclKind(acl) !== 'standard') { warn(`NAT: ACL ${acl} should be a standard ACL number (1-99)`); acl = '1'; }
+        const nets = inside.filter((i) => i.v4);
+        if (numbered || aclKind(acl) === 'standard') {
+          for (const i of nets) L.push(`access-list ${acl} permit ${ip.format(i.v4.network)} ${ip.format(i.v4.wildcard)}`);
+        } else {
+          L.push(`ip access-list standard ${acl}`, ...nets.map((i) => ` permit ${ip.format(i.v4.network)} ${ip.format(i.v4.wildcard)}`), ' exit');
+        }
+        info.nat.acl = { name: acl, generated: true, networks: nets.map((i) => net4(i.v4)) };
+      } else {
+        if (defined.kind !== 'standard') warn(`NAT: ACL ${defined.name} is extended. NAT works with either, but a standard ACL listing the inside networks is simpler.`);
+        info.nat.acl = { name: defined.name, generated: false };
+      }
+      if (d.natMode === 'pool') {
+        const name = poolName(d.natPoolName || 'PUBLIC');
+        try {
+          const start = ip.parseAddress(d.natPoolStart);
+          const end = ip.parseAddress(d.natPoolEnd || d.natPoolStart);
+          const prefix = ip.parsePrefix(d.natPoolPrefix || '/29');
+          if (end < start) warn('NAT pool: the last address comes before the first');
+          if (ip.network(start, prefix) !== ip.network(end, prefix)) warn(`NAT pool: ${ip.format(start)} and ${ip.format(end)} are not in the same /${prefix}`);
+          L.push(`ip nat pool ${name} ${ip.format(start)} ${ip.format(end)} netmask ${ip.format(ip.maskOf(prefix))}`);
+          L.push(`ip nat inside source list ${acl} pool ${name}${d.natOverload ? ' overload' : ''}`);
+          info.nat.pool = { name, start, end, size: end - start + 1 };
+        } catch (error) {
+          warn(`NAT pool: ${error.message.replace(/^Enter an address$/, 'enter the first and last public addresses')}`);
+        }
+      } else if (out) {
+        L.push(`ip nat inside source list ${acl} interface ${out.full} overload`);
+      }
+    }
+    d.forwards.forEach((fwd, i) => {
+      if (!fwd.local.trim()) return;
+      const where = `Port forward ${i + 1}`;
+      let local;
+      try { local = ip.parseAddress(fwd.local); } catch (error) { warn(`${where}: ${error.message}`); return; }
+      if (inside.length && !inside.some((iface) => iface.v4 && ip.contains(iface.v4.network, iface.v4.prefix, local))) {
+        warn(`${where}: ${ip.format(local)} isn't in any NAT inside subnet`);
+      }
+      let global = null;
+      if (fwd.global.trim()) {
+        try { global = ip.parseAddress(fwd.global); } catch (error) { warn(`${where}: ${error.message}`); return; }
+      } else if (out?.v4) global = out.v4.address;
+      else if (out?.dhcpClient && fwd.proto !== 'static') global = 'interface';
+      if (global === null) { warn(`${where}: add the public address, or give the NAT outside interface a fixed IPv4 address`); return; }
+      if (fwd.proto === 'static') {
+        if (out?.v4 && global === out.v4.address) { warn(`${where}: one-to-one NAT needs its own public address. The outside interface's address is used by PAT.`); return; }
+        L.push(`ip nat inside source static ${ip.format(local)} ${ip.format(global)}`);
+        info.nat.forwards.push({ text: `${ip.format(global)} → ${ip.format(local)}` });
+        return;
+      }
+      const lp = fwd.localPort.trim();
+      const gp = fwd.globalPort.trim() || lp;
+      if (!isNumberIn(lp, 1, 65535) || !isNumberIn(gp, 1, 65535)) { warn(`${where}: ports go from 1 to 65535`); return; }
+      const outsideText = global === 'interface' ? `interface ${out.full}` : ip.format(global);
+      L.push(`ip nat inside source static ${fwd.proto} ${ip.format(local)} ${lp} ${outsideText} ${gp}`);
+      info.nat.forwards.push({ text: `${fwd.proto} ${global === 'interface' ? out.label : ip.format(global)}:${gp} → ${ip.format(local)}:${lp}`, proto: fwd.proto });
+    });
+    if (L[L.length - 1] !== '!') L.push('!');
+  } else if (isRouter && ifaces.some((i) => i.entry.nat !== 'none')) {
+    warn('NAT: interfaces are marked inside or outside, but no NAT is set up in the NAT section');
+  }
+
+  /* Static routes */
+  if (!isSwitch) {
+    d.routes.forEach((route, i) => {
+      const dest = route.dest.trim();
+      const via = route.via.trim();
+      if (!dest && !via) return;
+      const where = `Route ${i + 1}`;
+      if (!via) { warn(`${where}: add a next hop address or an exit interface`); return; }
+      if (!dest) { warn(`${where}: add the destination network, such as 0.0.0.0/0`); return; }
+      const isV6 = dest.includes(':');
+      let hop = expandInterface(via);
+      let hopAddress = null;
+      if (!hop) {
+        try {
+          hopAddress = isV6 ? v6.parseAddress(via) : ip.parseAddress(via);
+          hop = isV6 ? v6.compress(hopAddress) : ip.format(hopAddress);
+        } catch {
+          warn(`${where}: ${via} is not an ${isV6 ? 'IPv6' : 'IPv4'} address or an interface name`);
+          return;
+        }
+      }
+      try {
+        if (isV6) {
+          const { address, prefix } = v6.parseCidr(dest, { requirePrefix: true });
+          const net = v6.network(address, prefix);
+          if (net !== address) warn(`${where}: ${dest} has host bits set; using ${v6.compress(net)}/${prefix}`);
+          if (hopAddress !== null && v6.network(hopAddress, 10) !== v6.parseAddress('fe80::')
+            && !ifaces.some((it) => it.v6 && v6.network(hopAddress, it.v6.prefix) === v6.network(it.v6.address, it.v6.prefix))) {
+            warn(`${where}: next hop ${hop} isn't in a subnet of any interface here`);
+          }
+          L.push(`ipv6 route ${v6.compress(net)}/${prefix} ${hop}`);
+          info.routes.push({ v6: true, dest: `${v6.compress(net)}/${prefix}`, via: hop, viaAddress: hopAddress, isDefault: prefix === 0 });
+        } else {
+          const { address, prefix } = ip.parseCidr(dest, { requirePrefix: true });
+          const net = ip.network(address, prefix);
+          if (net !== address) warn(`${where}: ${dest} has host bits set; using ${ip.format(net)}/${prefix}`);
+          if (hopAddress !== null && !ifaces.some((it) => it.v4 && ip.contains(it.v4.network, it.v4.prefix, hopAddress))) {
+            warn(`${where}: next hop ${hop} isn't in a subnet of any interface here, so the route can't be used`);
+          }
+          L.push(`ip route ${ip.format(net)} ${ip.format(ip.maskOf(prefix))} ${hop}`);
+          info.routes.push({ v6: false, dest: `${ip.format(net)}/${prefix}`, via: hop, viaAddress: hopAddress, isDefault: prefix === 0 });
+        }
+        info.features.add('static');
+      } catch (error) {
+        warn(`${where}: ${error.message}`);
+      }
+    });
+    if (L[L.length - 1] !== '!') L.push('!');
+  }
+
+  /* Dynamic routing */
+  if (!isSwitch) {
+    const known = new Set([...ifaces.map((i) => portKey(i.full)), ...info.ports.keys()]);
+    for (const full of passiveFulls) if (!known.has(portKey(full))) warn(`Passive interfaces: ${shortInterface(full)} isn't one of this device's interfaces`);
+    const passiveNames = passiveFulls;
+    const advertised = ifaces.filter((i) => i.v4 && !info.excluded.has(portKey(i.full)) && !(i.sub && info.excluded.has(portKey(i.sub[1]))));
+    const hasDefault4 = info.routes.some((r) => !r.v6 && r.isDefault);
+    const anyDynamic = info.protocols.ospf || info.protocols.rip || info.protocols.eigrp;
+    if (d.originate && (anyDynamic || info.protocols.ospf3) && !hasDefault4 && !info.routes.some((r) => r.v6 && r.isDefault)) {
+      warn('Share the default route: add a static default route (0.0.0.0/0) first');
+    }
+    if (anyDynamic && !advertised.length) warn('Routing: no interface with an IPv4 address is left to advertise');
+    if (info.protocols.ospf) {
+      L.push(`router ospf ${pid}`);
+      if (routerId) L.push(` router-id ${routerId}`);
+      for (const item of advertised) L.push(` network ${ip.format(item.v4.network)} ${ip.format(item.v4.wildcard)} area ${area}`);
+      for (const name of passiveNames) L.push(` passive-interface ${name}`);
+      if (d.originate && hasDefault4) L.push(' default-information originate');
+      L.push(' exit', '!');
+      info.features.add('ospf');
+    }
+    if (info.protocols.eigrp) {
+      const as = info.eigrpAs;
+      if (!isNumberIn(as, 1, 65535)) warn('EIGRP: the autonomous system number goes from 1 to 65535');
+      L.push(`router eigrp ${as}`);
+      if (routerId) L.push(` eigrp router-id ${routerId}`);
+      for (const item of advertised) L.push(` network ${ip.format(item.v4.network)} ${ip.format(item.v4.wildcard)}`);
+      for (const name of passiveNames) L.push(` passive-interface ${name}`);
+      if (d.originate && hasDefault4) L.push(' redistribute static');
+      L.push(' no auto-summary', ' exit', '!');
+      info.features.add('eigrp');
+    }
+    if (info.protocols.rip) {
+      L.push('router rip', ' version 2');
+      const classful = [];
+      for (const item of advertised) {
+        const cls = ip.addressClass(item.v4.address);
+        const net = cls.prefix ? ip.format(ip.network(item.v4.address, cls.prefix)) : ip.format(item.v4.network);
+        if (!classful.includes(net)) classful.push(net);
+      }
+      for (const net of classful) L.push(` network ${net}`);
+      const leftOut = ifaces.filter((i) => i.v4 && !advertised.includes(i));
+      for (const item of leftOut) {
+        const cls = ip.addressClass(item.v4.address);
+        if (cls.prefix && classful.includes(ip.format(ip.network(item.v4.address, cls.prefix)))) {
+          warn(`RIP: ${item.label} is left out of routing, but RIP network statements are classful, so it is still included through ${classful.find((n) => n === ip.format(ip.network(item.v4.address, cls.prefix)))}. Make it passive instead.`);
+        }
+      }
+      for (const name of passiveNames) L.push(` passive-interface ${name}`);
+      if (d.originate && hasDefault4) L.push(' default-information originate');
+      L.push(' no auto-summary', ' exit', '!');
+      info.features.add('rip');
+    }
+    for (const item of advertised) {
+      const key = portKey(item.sub ? item.sub[1] : item.full);
+      item.routing = true;
+      const port = info.ports.get(key);
+      if (port && !item.sub) port.routing = true;
+    }
+  }
+
+  info.lines = L;
+  info.warnings = warnings;
+  return info;
+}
+
+export function render(info, { wrap = true } = {}) {
+  let lines = info.lines.filter((line, i, all) => !(line === '!' && (all[i - 1] === '!' || i === 0)));
+  while (lines[lines.length - 1] === '!') lines.pop();
+  if (wrap) lines = ['enable', 'configure terminal', ...lines, 'end', 'write memory'];
+  return lines.join('\n');
+}
+
+export function buildConfig(device, options) {
+  const info = analyze(device);
+  return { text: render(info, options), warnings: info.warnings, info };
+}
+
+/* Lab checks */
+
+function describePort(info, name) {
+  const full = expandInterface(name);
+  if (!full) return { error: `${name || '(blank)'} is not an interface name` };
+  const port = info.ports.get(portKey(full));
+  if (port) return { ...port, name: full, label: shortInterface(full) };
+  if (info.type === 'router') return { role: 'missing', name: full, label: shortInterface(full) };
+  // Switch ports that aren't configured stay in VLAN 1 as dynamic access ports.
+  return { role: 'access', vlan: '1', name: full, label: shortInterface(full), implicit: true };
+}
+
+const CHANNEL_OK = {
+  LACP: { active: ['active', 'passive'], passive: ['active'] },
+  PAgP: { desirable: ['desirable', 'auto'], auto: ['desirable'] },
+  static: { on: ['on'] },
+};
+
+function protocolsOn(info, port) {
+  if (!port.routing) return [];
+  const out = [];
+  if (info.protocols.ospf) out.push(`OSPF area ${info.ospfArea}`);
+  if (info.protocols.eigrp) out.push(`EIGRP ${info.eigrpAs}`);
+  if (info.protocols.rip) out.push('RIPv2');
+  return out;
+}
+
+// Returns per-link notes, extra warnings per device and lab-wide notes.
+export function checkLab(lab, infos) {
+  const byId = new Map(infos.map((info) => [info.id, info]));
+  const deviceNotes = new Map(infos.map((info) => [info.id, []]));
+  const general = [];
+  const used = new Map();
+  const links = lab.links.map((link) => {
+    const notes = [];
+    const bad = (text) => notes.push({ level: 'bad', text });
+    const good = (text) => notes.push({ level: 'ok', text });
+    const A = byId.get(link.a);
+    const B = byId.get(link.b);
+    if (!A || !B) return { notes: [{ level: 'idle', text: 'Pick a device and an interface on each end' }] };
+    if (!link.ai.trim() || !link.bi.trim()) return { notes: [{ level: 'idle', text: 'Enter the interface on each end' }] };
+    if (A === B) return { notes: [{ level: 'bad', text: 'Both ends are on the same device' }] };
+    const a = describePort(A, link.ai);
+    const b = describePort(B, link.bi);
+    if (a.error || b.error) return { notes: [{ level: 'bad', text: a.error || b.error }] };
+    for (const [info, port] of [[A, a], [B, b]]) {
+      const key = `${info.id}|${portKey(port.name)}`;
+      if (used.has(key)) bad(`${info.hostname} ${port.label} is already used by another link`);
+      used.set(key, true);
+    }
+    const end = (info, port) => `${info.hostname} ${port.label}`;
+    for (const [info, port] of [[A, a], [B, b]]) {
+      if (port.role === 'missing') bad(`${end(info, port)} isn't configured, so it stays shut down`);
+      if (port.role === 'unused') bad(`${end(info, port)} is in the unused ports, so it is shut down`);
+      if (port.role === 'svi') bad(`${port.label} is a VLAN interface, not a port you can plug a cable into`);
+    }
+    if (notes.length) return { notes };
+
+    const l3 = (p) => p.role === 'routed';
+    const l2 = (p) => ['access', 'trunk', 'channel'].includes(p.role);
+    const isTrunk = (info, p) => p.role === 'trunk' || (p.role === 'channel' && p.chMode !== 'access');
+    const vlanOf = (p) => (p.role === 'channel' ? p.vlan : p.vlan) || '1';
+
+    if (l3(a) && l3(b)) {
+      if (a.v4 && b.v4) {
+        if (a.v4.network !== b.v4.network || a.v4.prefix !== b.v4.prefix) bad(`${end(A, a)} is in ${net4(a.v4)} but ${end(B, b)} is in ${net4(b.v4)}`);
+        else if (a.v4.address === b.v4.address) bad(`Both ends use ${ip.format(a.v4.address)}`);
+        else good(`IPv4 ${net4(a.v4)}`);
+      } else if (a.v4 || b.v4) bad(`Only ${a.v4 ? end(A, a) : end(B, b)} has an IPv4 address`);
+      if (a.v6 && b.v6) {
+        const sameNet = a.v6.prefix === b.v6.prefix && v6.network(a.v6.address, a.v6.prefix) === v6.network(b.v6.address, b.v6.prefix);
+        if (!sameNet) bad(`${end(A, a)} is in ${net6(a.v6)} but ${end(B, b)} is in ${net6(b.v6)}`);
+        else if (a.v6.address === b.v6.address && !a.v6.eui) bad(`Both ends use ${v6.compress(a.v6.address)}`);
+        else good(`IPv6 ${net6(a.v6)}`);
+      }
+      const pa = protocolsOn(A, a);
+      const pb = protocolsOn(B, b);
+      for (const proto of new Set([...pa, ...pb])) {
+        const name = proto.split(' ')[0];
+        const otherA = pa.find((p) => p.startsWith(name));
+        const otherB = pb.find((p) => p.startsWith(name));
+        if (otherA && otherB && otherA !== otherB) bad(`${end(A, a)} runs ${otherA} but ${end(B, b)} runs ${otherB}. They won't become neighbors.`);
+        else if (!otherA || !otherB) bad(`${name} runs on ${otherA ? end(A, a) : end(B, b)} but not on ${otherA ? end(B, b) : end(A, a)}`);
+        else {
+          const passiveEnd = [[A, a], [B, b]].find(([info, port]) => info.passive.has(portKey(port.name)));
+          if (passiveEnd) bad(`${end(...passiveEnd)} is passive, so no ${name} neighbor forms on this link`);
+          else good(`${otherA} on both ends`);
+        }
+      }
+      if (A.nat && B.nat && a.nat === 'outside' && b.nat === 'outside') good('NAT outside on both ends');
+    } else if ((a.role === 'parent' || l3(a)) && l2(b) || (b.role === 'parent' || l3(b)) && l2(a)) {
+      const [R, r, S, s] = l2(b) ? [A, a, B, b] : [B, b, A, a];
+      if (r.subs) {
+        if (!isTrunk(S, s)) bad(`${end(R, r)} has subinterfaces, so ${end(S, s)} must be a trunk${s.implicit ? '. Add it to the trunk ports' : ''}`);
+        else {
+          const missing = r.subs.filter((sub) => !S.vlans.has(sub.vlan)).map((sub) => sub.vlan);
+          if (missing.length) bad(`${S.hostname} has no VLAN ${missing.join(', ')}. Add ${missing.length > 1 ? 'them' : 'it'} to its VLAN list.`);
+          if (S.native !== '1' && r.subs.some((sub) => sub.vlan === S.native)) bad(`VLAN ${S.native} is ${S.hostname}'s native VLAN, so it crosses the trunk untagged and never reaches ${R.hostname} ${r.label}.${S.native}. Use an unused VLAN as native.`);
+          else if (S.native === '1' && r.subs.some((sub) => sub.vlan === '1')) bad(`VLAN 1 is untagged on the trunk. Use another VLAN for ${r.label}.1`);
+          if (S.allowed) {
+            const allowed = expandVlanList(S.allowed);
+            const blocked = r.subs.filter((sub) => allowed && !allowed.has(Number(sub.vlan))).map((sub) => sub.vlan);
+            if (blocked.length) bad(`${S.hostname}'s trunk doesn't allow VLAN ${blocked.join(', ')}`);
+          }
+          if (!missing.length) good(`Router on a stick: VLAN ${r.subs.map((sub) => sub.vlan).join(', ')} on a trunk`);
+        }
+      } else if (isTrunk(S, s)) {
+        bad(`${end(S, s)} is a trunk, but ${end(R, r)} has no subinterfaces. Make it an access port, or add subinterfaces such as ${r.label}.10.`);
+      } else {
+        const vlan = vlanOf(s);
+        if (r.v4 && S.mgmt?.vlan === vlan && !ip.contains(r.v4.network, r.v4.prefix, S.mgmt.v4.address)) {
+          bad(`${S.hostname}'s management address ${ip.format(S.mgmt.v4.address)} isn't in ${R.hostname} ${r.label}'s subnet ${net4(r.v4)}`);
+        } else good(`${R.hostname} ${r.label} is the gateway for VLAN ${vlan} on ${S.hostname}`);
+      }
+    } else if (l2(a) && l2(b)) {
+      if (a.role === 'channel' || b.role === 'channel') {
+        if (a.role !== 'channel' || b.role !== 'channel') {
+          const [ci, cp, oi, op] = a.role === 'channel' ? [A, a, B, b] : [B, b, A, a];
+          bad(`${end(ci, cp)} is in EtherChannel ${cp.channel} but ${end(oi, op)} isn't in a channel`);
+        } else if (a.protocol !== b.protocol) {
+          bad(`${end(A, a)} uses ${a.protocol} but ${end(B, b)} uses ${b.protocol}. Both ends need the same protocol.`);
+        } else if (!CHANNEL_OK[a.protocol][a.mode]?.includes(b.mode)) {
+          bad(`${a.mode} on both ends: neither side starts the negotiation, so the channel stays down. Make one end ${a.protocol === 'LACP' ? 'active' : 'desirable'}.`);
+        } else if (a.chMode !== b.chMode) {
+          bad(`Port-channel${a.channel} on ${A.hostname} is ${a.chMode} but Port-channel${b.channel} on ${B.hostname} is ${b.chMode}`);
+        } else good(`EtherChannel ${a.protocol} ${a.mode}/${b.mode}`);
+      }
+      const ta = isTrunk(A, a);
+      const tb = isTrunk(B, b);
+      if (ta && tb) {
+        if (A.native !== B.native) bad(`Native VLAN mismatch: ${A.hostname} uses ${A.native}, ${B.hostname} uses ${B.native}`);
+        else if (!notes.some((n) => n.level === 'bad')) good(`Trunk, native VLAN ${A.native}`);
+      } else if (ta !== tb) {
+        const [ti, tp, oi, op] = ta ? [A, a, B, b] : [B, b, A, a];
+        if (op.implicit) bad(`${end(ti, tp)} is a trunk. Add ${end(oi, op)} to ${oi.hostname}'s trunk ports too.`);
+        else bad(`${end(ti, tp)} is a trunk but ${end(oi, op)} is an access port`);
+      } else if (vlanOf(a) !== vlanOf(b)) {
+        bad(`${end(A, a)} is in VLAN ${vlanOf(a)} but ${end(B, b)} is in VLAN ${vlanOf(b)}. The two VLANs get merged.`);
+      } else if (!notes.length) good(`Access link in VLAN ${vlanOf(a)}`);
+    } else {
+      notes.push({ level: 'idle', text: 'Nothing to compare on this link yet' });
+    }
+    return { notes };
+  });
+
+  // Lab-wide: names and addresses.
+  const names = new Map();
+  for (const info of infos) {
+    const key = info.hostname.toLowerCase();
+    if (names.has(key)) general.push(`Two devices are named ${info.hostname}`);
+    names.set(key, info);
+  }
+  const owners = new Map();
+  for (const info of infos) {
+    for (const entry of info.addresses) {
+      const key = entry.info.address;
+      const prev = owners.get(key);
+      if (prev && prev.info !== info) {
+        const text = `${ip.format(key)} is used on both ${prev.info.hostname} ${prev.iface} and ${info.hostname} ${entry.iface}`;
+        deviceNotes.get(info.id).push(text);
+        deviceNotes.get(prev.info.id).push(text);
+      }
+      owners.set(key, { info, iface: entry.iface });
+    }
+  }
+  const hasL3 = infos.some((info) => info.type !== 'switch');
+  for (const info of infos) {
+    if (info.gateway !== null && info.gateway !== undefined && hasL3) {
+      const owner = owners.get(info.gateway);
+      if (!owner) deviceNotes.get(info.id).push(`Default gateway ${ip.format(info.gateway)} isn't configured on any device in this lab`);
+    }
+    for (const helper of info.helpers) {
+      const owner = owners.get(helper.address);
+      if (owner && !owner.info.pools.length) deviceNotes.get(info.id).push(`${helper.iface}: the relay points at ${owner.info.hostname}, which has no DHCP pools`);
+      if (owner && owner.info.pools.length) {
+        const own = info.ifaces.find((i) => i.label === helper.iface);
+        if (own?.v4 && !owner.info.pools.some((p) => p.network === own.v4.network && p.prefix === own.v4.prefix)) {
+          deviceNotes.get(info.id).push(`${helper.iface}: ${owner.info.hostname} has no DHCP pool for ${net4(own.v4)}`);
+        }
+      }
+    }
+  }
+  return { links, devices: deviceNotes, general };
+}
+
+function expandVlanList(text) {
+  const out = new Set();
+  for (const part of text.replace(/\s+/g, '').split(',')) {
+    const m = part.match(/^(\d+)(?:-(\d+))?$/);
+    if (!m) return null;
+    const lo = Number(m[1]);
+    const hi = Number(m[2] || m[1]);
+    for (let v = lo; v <= hi && v - lo < 4096; v++) out.add(v);
+  }
+  return out;
+}
+
+/* Verification commands */
+
+export function verifyCommands(info, lab, infos) {
+  const groups = [];
+  const add = (title, items) => groups.push({ title, items });
+  const byId = new Map(infos.map((i) => [i.id, i]));
+  const peers = [];
+  for (const link of lab.links) {
+    const [self, other, selfIf, otherIf] = link.a === info.id ? [link.a, link.b, link.ai, link.bi] : link.b === info.id ? [link.b, link.a, link.bi, link.ai] : [];
+    if (!self || !byId.get(other)) continue;
+    const peer = byId.get(other);
+    const local = describePort(info, selfIf);
+    const remote = describePort(peer, otherIf);
+    peers.push({ peer, local, remote });
+  }
+
+  const isSwitch = info.type === 'switch';
+  add('Interfaces', [
+    { cmd: 'show ip interface brief', look: isSwitch
+      ? `Ports with a cable show up/up. ${info.mgmt ? `Vlan${info.mgmt.vlan} shows ${ip.format(info.mgmt.v4.address)} and up/up once a port in VLAN ${info.mgmt.vlan} or a trunk is connected.` : ''}`
+      : 'Each interface you configured shows its address and up/up. "administratively down" means no shutdown is missing; down/down means no cable or the other end is off.' },
+    ...(info.features.has('ipv6') ? [{ cmd: 'show ipv6 interface brief', look: 'Each interface lists its link-local address (FE80::...) and its global address, with [up/up].' }] : []),
+  ]);
+
+  if (info.features.has('vlan') || info.features.has('trunk')) {
+    const items = [{ cmd: 'show vlan brief', look: `VLANs ${[...info.vlans].filter((v) => v !== '1').join(', ') || '1'} are listed by name with their access ports. Trunk ports don't appear here.` }];
+    if (info.features.has('trunk') || info.features.has('etherchannel')) items.push({ cmd: 'show interfaces trunk', look: `Trunk ports show mode on, status trunking and native VLAN ${info.native}. "VLANs allowed and active" should include every VLAN in use.` });
+    add('VLANs and trunks', items);
+  }
+  if (info.features.has('etherchannel')) {
+    add('EtherChannel', [
+      { cmd: 'show etherchannel summary', look: 'Each Port-channel shows (SU) on a Layer 3 switch or (SU)/(SD) depending on use, with its member ports flagged (P). (D) or (I) on members means the ends did not agree: check modes and that both sides have the same trunk settings.' },
+      { cmd: 'show interfaces trunk', look: 'The trunk is listed as Po1 (or your channel number), not as the individual ports.' },
+    ]);
+  }
+
+  const pingItems = [];
+  for (const { peer, local, remote } of peers) {
+    if (local.v4 && remote.v4) pingItems.push({ cmd: `ping ${ip.format(remote.v4.address)}`, look: `${peer.hostname} ${remote.label} on the link from ${local.label}. Five ! means it answers; the first dot can be an ARP request timing out.` });
+    if (local.v6 && remote.v6 && !remote.v6.eui) pingItems.push({ cmd: `ping ${v6.compress(remote.v6.address)}`, look: `${peer.hostname} ${remote.label} over IPv6.` });
+  }
+  if (isSwitch && info.gateway !== null && info.gateway !== undefined) pingItems.push({ cmd: `ping ${ip.format(info.gateway)}`, look: 'The default gateway. If this fails, check the management VLAN reaches the router over the trunk.' });
+  for (const route of info.routes) {
+    if (route.viaAddress !== null && route.viaAddress !== undefined && !route.v6) pingItems.push({ cmd: `ping ${route.via}`, look: `Next hop for ${route.dest}.` });
+  }
+  if (pingItems.length) add('Reachability', dedupe(pingItems));
+
+  if (!isSwitch) {
+    const routeItems = [];
+    const remote = [];
+    for (const other of infos) {
+      if (other === info || other.type === 'switch') continue;
+      for (const entry of other.addresses) {
+        const net = net4(entry.info);
+        if (!info.addresses.some((own) => net4(own.info) === net) && !remote.includes(net)) remote.push(net);
+      }
+    }
+    const codes = [];
+    if (info.features.has('static')) codes.push('S for static routes');
+    if (info.features.has('ospf')) codes.push('O for OSPF');
+    if (info.features.has('eigrp')) codes.push('D for EIGRP');
+    if (info.features.has('rip')) codes.push('R for RIP');
+    routeItems.push({ cmd: 'show ip route', look: `C and L lines for each connected subnet${codes.length ? `, ${codes.join(', ')}` : ''}.${remote.length ? ` Networks on other devices: ${remote.slice(0, 8).join(', ')}${remote.length > 8 ? '…' : ''}.` : ''}${info.routes.some((r) => r.isDefault && !r.v6) ? ' "Gateway of last resort" is set by the default route.' : ''}` });
+    if (info.features.has('ipv6')) routeItems.push({ cmd: 'show ipv6 route', look: `C and L entries for each IPv6 interface${info.features.has('ospf3') ? ', O for OSPFv3 routes' : ''}${info.routes.some((r) => r.v6) ? ', S for static ones' : ''}.` });
+    add('Routing table', routeItems);
+  }
+
+  const neighbors = (proto) => peers.filter(({ peer, local, remote }) => local.routing && remote.routing && peer.protocols[proto]).map(({ peer, remote }) => `${peer.hostname}${peer.routerId ? ` (${peer.routerId})` : ''} on ${remote.label}`);
+  if (info.features.has('ospf')) {
+    const list = neighbors('ospf');
+    add('OSPF', [
+      { cmd: 'show ip ospf neighbor', look: `${list.length ? `Expect ${list.join(', ')}. ` : ''}Each neighbor reaches FULL (FULL/DR or FULL/BDR on Ethernet, FULL/- on serial). Stuck in INIT or EXSTART: check areas, subnets and hello timers.` },
+      { cmd: 'show ip protocols', look: `Router ID${info.routerId ? ` ${info.routerId}` : ''}, the networks being advertised and any passive interfaces.` },
+    ]);
+  }
+  if (info.features.has('ospf3')) {
+    add('OSPFv3', [
+      { cmd: 'show ipv6 ospf neighbor', look: 'Each IPv6 neighbor reaches FULL. The neighbor ID is the other router\'s router ID.' },
+      { cmd: 'show ipv6 ospf interface brief', look: 'The interfaces running OSPFv3 and their area.' },
+    ]);
+  }
+  if (info.features.has('eigrp')) {
+    const list = neighbors('eigrp');
+    add('EIGRP', [
+      { cmd: 'show ip eigrp neighbors', look: `${list.length ? `Expect ${list.join(', ')}. ` : ''}Each neighbor's address and interface. No neighbors: check the AS number (${info.eigrpAs}) matches on both routers.` },
+      { cmd: 'show ip protocols', look: 'EIGRP with the AS number, the networks and "Automatic Summarization: disabled".' },
+    ]);
+  }
+  if (info.features.has('rip')) {
+    add('RIPv2', [
+      { cmd: 'show ip protocols', look: 'RIP sending and receiving version 2, the classful networks and passive interfaces.' },
+      { cmd: 'show ip route rip', look: 'R routes for the networks the other routers advertise, with [120/hops].' },
+    ]);
+  }
+  if (info.features.has('dhcp')) {
+    add('DHCP', [
+      { cmd: 'show ip dhcp pool', look: `Pools ${info.pools.map((p) => p.name).join(', ')} with their address range and how many are leased.` },
+      { cmd: 'show ip dhcp binding', look: 'One line per PC that got an address. On each PC, go to Desktop, IP Configuration and pick DHCP first.' },
+    ]);
+  }
+  if (info.features.has('relay')) {
+    add('DHCP relay', [
+      { cmd: `show ip interface ${info.helpers[0].iface}`, look: `"Helper address is ${ip.format(info.helpers[0].address)}". PCs in that subnet should get addresses from the remote pool.` },
+    ]);
+  }
+  if (info.features.has('dhcpv6-stateless') || info.features.has('dhcpv6-stateful')) {
+    const items = [{ cmd: 'show ipv6 dhcp pool', look: 'Each pool with its DNS server and domain name, and for stateful pools the address prefix.' }];
+    if (info.features.has('dhcpv6-stateful')) items.push({ cmd: 'show ipv6 dhcp binding', look: 'One entry per PC that leased an IPv6 address.' });
+    items.push({ cmd: 'show ipv6 interface', look: `${info.features.has('dhcpv6-stateful') ? '"Hosts use DHCP to obtain routable addresses" on stateful interfaces' : ''}${info.features.has('dhcpv6-stateful') && info.features.has('dhcpv6-stateless') ? '; ' : ''}${info.features.has('dhcpv6-stateless') ? '"Hosts use DHCP to obtain other configuration" on stateless ones' : ''}. On PCs, set IPv6 Configuration to Automatic.` });
+    add('DHCPv6', items);
+  }
+  if (info.features.has('nat')) {
+    add('NAT', [
+      { cmd: 'show ip nat translations', look: `${info.nat.forwards.length ? `Static entries are always there: ${info.nat.forwards.map((f) => f.text).join(', ')}. ` : ''}Dynamic entries only appear after traffic: ping an outside address from an inside PC first. Inside local is the PC, inside global is the public address.` },
+      { cmd: 'show ip nat statistics', look: `Outside interfaces: ${info.nat.outside.join(', ') || 'none'}. Inside: ${info.nat.inside.join(', ') || 'none'}. Hits go up as packets are translated.` },
+    ]);
+  }
+  if (info.features.has('acl')) {
+    const items = [{ cmd: 'show access-lists', look: `${info.acls.map((a) => a.name).join(', ')} with their rules. The (N matches) counters show which line caught the traffic. Test both what should pass and what should be blocked.` }];
+    for (const applied of info.aclApplied.slice(0, 3)) {
+      items.push({ cmd: `show ip interface ${shortInterface(applied.full)}`, look: `"${applied.dir === 'in' ? 'Inbound' : 'Outgoing'} access list is ${applied.name}".` });
+    }
+    add('Access lists', items);
+  }
+  if (info.features.has('ssh')) {
+    const address = info.mgmt?.v4.address ?? info.addresses[0]?.info.address;
+    add('SSH', [
+      { cmd: 'show ip ssh', look: '"SSH Enabled - version 2.0".' },
+      { cmd: `ssh -l ${info.sshUser || 'admin'} ${address !== undefined ? ip.format(address) : '<address>'}`, look: 'Run this from a PC\'s Command Prompt, not on the device. You log in with the SSH username and secret.' },
+    ]);
+  }
+  add('Saving', [{ cmd: 'show startup-config', look: 'After write memory (or copy running-config startup-config), the saved configuration matches the running one.' }]);
+  return groups;
+}
+
+function dedupe(items) {
+  const seen = new Set();
+  return items.filter((item) => (seen.has(item.cmd) ? false : seen.add(item.cmd)));
+}

@@ -1,0 +1,341 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>IOS lab builder tests</title>
+<!-- Serve the repo root (python -m http.server 4180) and open /tests/ios.test.html. -->
+<pre id="out">Running…</pre>
+<script type="module">
+import * as g from '../tools/subnet/iosgen.js';
+import { parseRunningConfig, decodeType7 } from '../tools/subnet/iosparse.js';
+
+const results = [];
+function eq(name, actual, expected) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  results.push({ name, ok: a === e, detail: a === e ? '' : `expected ${e}, got ${a}` });
+}
+function ok(name, value, detail = '') { results.push({ name, ok: Boolean(value), detail: value ? '' : detail }); }
+const has = (text, line) => text.split('\n').includes(line);
+const device = (type, patch) => Object.assign(g.blankDevice(type, type === 'router' ? 'R1' : 'S1'), { consolePassword: '', vtyPassword: '', banner: '', enableSecret: '' }, patch);
+const iface = (patch) => ({ ...g.BLANK_ROW.interfaces, ...patch });
+const build = (d) => g.buildConfig(d, { wrap: false });
+
+// Names and ranges
+eq('expand g0/0.10', g.expandInterface('g0/0.10'), 'GigabitEthernet0/0.10');
+eq('expand vlan 10', g.expandInterface('vlan 10'), 'Vlan10');
+eq('expand po1', g.expandInterface('po1'), 'Port-channel1');
+eq('short name', g.shortInterface('GigabitEthernet0/0/1'), 'g0/0/1');
+eq('short vlan', g.shortInterface('Vlan99'), 'vlan 99');
+eq('range', g.expandRange('f0/1-10, f0/15'), 'FastEthernet0/1 - 10 , FastEthernet0/15');
+eq('list ports', g.listPorts('f0/1-3, g0/1'), ['FastEthernet0/1', 'FastEthernet0/2', 'FastEthernet0/3', 'GigabitEthernet0/1']);
+eq('list ports with repeated prefix', g.listPorts('f0/1-f0/2'), ['FastEthernet0/1', 'FastEthernet0/2']);
+eq('compact ports', g.compactPorts(['FastEthernet0/1', 'FastEthernet0/2', 'FastEthernet0/3', 'FastEthernet0/7', 'GigabitEthernet0/1']), 'f0/1-3, f0/7, g0/1');
+
+// ACL rules
+const rule = (text, kind = 'extended') => g.parseAclRule(text, kind).text;
+eq('standard cidr', rule('permit 192.168.10.0/24', 'standard'), 'permit 192.168.10.0 0.0.0.255');
+eq('standard host', rule('deny 10.0.0.5', 'standard'), 'deny host 10.0.0.5');
+eq('standard any', rule('permit any', 'standard'), 'permit any');
+eq('extended web', rule('deny tcp 192.168.10.0/24 any eq www'), 'deny tcp 192.168.10.0 0.0.0.255 any eq 80');
+eq('extended host to host', rule('permit tcp host 10.0.0.1 host 10.0.0.2 eq 22'), 'permit tcp host 10.0.0.1 host 10.0.0.2 eq 22');
+eq('icmp echo', rule('permit icmp any any echo-reply'), 'permit icmp any any echo-reply');
+eq('range ports', rule('permit udp any any range 67 68'), 'permit udp any any range 67 68');
+eq('wildcard kept', rule('permit ip 172.16.0.0 0.0.255.255 any'), 'permit ip 172.16.0.0 0.0.255.255 any');
+eq('established', rule('permit tcp any 192.168.1.0/24 established'), 'permit tcp any 192.168.1.0 0.0.0.255 established');
+{
+  const notes = [];
+  eq('subnet mask fixed to wildcard', g.parseAclRule('permit 192.168.1.0 255.255.255.0', 'standard', (n) => notes.push(n)).text, 'permit 192.168.1.0 0.0.0.255');
+  ok('mask note', notes.some((n) => n.includes('wildcard')));
+}
+{
+  const notes = [];
+  eq('host bits cleared', g.parseAclRule('deny 192.168.1.5/24', 'standard', (n) => notes.push(n)).text, 'deny 192.168.1.0 0.0.0.255');
+  ok('host bits note', notes.length === 1);
+}
+let threw = false;
+try { g.parseAclRule('deny tcp any any eq 80', 'standard'); } catch { threw = true; }
+ok('standard ACL refuses ports', threw);
+threw = false;
+try { g.parseAclRule('deny any any', 'extended'); } catch { threw = true; }
+ok('extended needs a protocol', threw);
+eq('acl kinds', [g.aclKind('10'), g.aclKind('110'), g.aclKind('1350'), g.aclKind('2100'), g.aclKind('700'), g.aclKind('NAME')], ['standard', 'extended', 'standard', 'extended', 'invalid', null]);
+
+// Router: NAT, DHCP, DHCPv6, routing
+{
+  const r = device('router', {
+    interfaces: [
+      iface({ name: 'g0/0', desc: 'LAN', v4: '192.168.1.1/24', v6: '2001:db8:1::1/64', ll: 'fe80::1', nat: 'inside', dhcp: true, v6mode: 'stateful' }),
+      iface({ name: 'g0/1', desc: 'Guests', v4: '192.168.2.1/24', v6: '2001:db8:2::1/64', nat: 'inside', v6mode: 'stateless' }),
+      iface({ name: 's0/0/0', v4: '10.0.0.1/30', nat: 'outside' }),
+    ],
+    dns: '8.8.8.8', dns6: '2001:4860:4860::8888', dhcpDomain: 'its.local', dhcpReserve: '5',
+    natMode: 'interface',
+    forwards: [{ ...g.BLANK_ROW.forwards, proto: 'tcp', local: '192.168.1.10', localPort: '80', globalPort: '8080' }],
+    routes: [{ dest: '0.0.0.0/0', via: '10.0.0.2' }],
+    ospf: true, routerId: '1.1.1.1', passive: 'g0/0, g0/1', originate: true,
+  });
+  const { text, warnings } = build(r);
+  eq('router warnings', warnings, []);
+  ok('nat inside', has(text, ' ip nat inside'));
+  ok('nat outside', has(text, ' ip nat outside'));
+  ok('nat acl', has(text, 'access-list 1 permit 192.168.1.0 0.0.0.255') && has(text, 'access-list 1 permit 192.168.2.0 0.0.0.255'));
+  ok('pat overload', has(text, 'ip nat inside source list 1 interface Serial0/0/0 overload'));
+  ok('port forward on interface address', has(text, 'ip nat inside source static tcp 192.168.1.10 80 10.0.0.1 8080'));
+  ok('dhcp exclusion', has(text, 'ip dhcp excluded-address 192.168.1.1 192.168.1.5'));
+  ok('dhcp domain', has(text, ' domain-name its.local'));
+  ok('stateful flags', has(text, ' ipv6 nd managed-config-flag') && has(text, ' ipv6 nd prefix default no-autoconfig'));
+  ok('stateless flag', has(text, ' ipv6 nd other-config-flag'));
+  ok('stateful pool prefix', has(text, ' address prefix 2001:db8:1::/64'));
+  ok('dhcpv6 server', has(text, ' ipv6 dhcp server LAN_V6') && has(text, ' ipv6 dhcp server GUESTS_V6'));
+  ok('ospf networks', has(text, ' network 192.168.1.0 0.0.0.255 area 0') && has(text, ' network 10.0.0.0 0.0.0.3 area 0'));
+  ok('ospf passive', has(text, ' passive-interface GigabitEthernet0/0'));
+  ok('ospf default', has(text, ' default-information originate'));
+}
+{
+  const r = device('router', {
+    interfaces: [iface({ name: 'g0/0', v4: '192.168.1.1/24' }), iface({ name: 's0/0/0', v4: '10.0.0.1/30' }), iface({ name: 's0/0/1', v4: '172.16.0.1/30' })],
+    eigrp: true, eigrpAs: '10', rip: true, exclude: 's0/0/1',
+  });
+  const { text } = build(r);
+  ok('eigrp', has(text, 'router eigrp 10') && has(text, ' network 10.0.0.0 0.0.0.3') && has(text, ' no auto-summary'));
+  ok('eigrp excludes', !has(text, ' network 172.16.0.0 0.0.0.3'));
+  ok('rip classful', has(text, 'router rip') && has(text, ' version 2') && has(text, ' network 192.168.1.0') && has(text, ' network 10.0.0.0'));
+}
+{
+  const r = device('router', { interfaces: [iface({ name: 'g0/0', v4: '192.168.1.0/24' })] });
+  ok('network address rejected', build(r).warnings.some((w) => w.includes('network address')));
+  const r2 = device('router', { routes: [{ dest: '0.0.0.0/0', via: '10.9.9.9' }], interfaces: [iface({ name: 'g0/0', v4: '192.168.1.1/24' })] });
+  ok('unreachable next hop', build(r2).warnings.some((w) => w.includes("isn't in a subnet")));
+  const r3 = device('router', { acls: [{ ...g.BLANK_ROW.acls, name: '10', kind: 'standard', rules: 'deny 192.168.1.0/24', apply: 'g0/0 out' }], interfaces: [iface({ name: 'g0/0', v4: '192.168.2.1/24' })] });
+  const out3 = build(r3);
+  ok('only-deny warning', out3.warnings.some((w) => w.includes('deny any')));
+  ok('numbered acl', has(out3.text, 'access-list 10 deny 192.168.1.0 0.0.0.255'));
+  ok('acl applied', has(out3.text, ' ip access-group 10 out'));
+  const r4 = device('router', { acls: [{ ...g.BLANK_ROW.acls, name: '10', kind: 'extended', rules: 'permit ip any any' }] });
+  ok('acl number range checked', build(r4).warnings.some((w) => w.includes('standard ACL number')));
+}
+
+// Layer 3 switch and EtherChannel
+{
+  const l3 = device('l3switch', {
+    model: '3560',
+    vlans: [{ id: '10', name: 'A', ports: 'f0/1-5' }, { id: '20', name: 'B', ports: '' }],
+    interfaces: [iface({ name: 'vlan 10', v4: '192.168.10.1/24' }), iface({ name: 'vlan 20', v4: '192.168.20.1/24', helper: '10.0.0.10' }), iface({ name: 'g0/2', v4: '10.0.0.1/30' })],
+    channels: [{ ...g.BLANK_ROW.channels, id: '1', ports: 'f0/23-24', protocol: 'lacp-active', mode: 'trunk' }],
+    native: '99',
+  });
+  const { text, warnings } = build(l3);
+  ok('ip routing', has(text, 'ip routing'));
+  ok('svi', has(text, 'interface Vlan10'));
+  ok('routed port', text.includes('interface GigabitEthernet0/2\n no switchport\n ip address 10.0.0.1 255.255.255.252'));
+  ok('helper', has(text, ' ip helper-address 10.0.0.10'));
+  ok('channel group', has(text, ' channel-group 1 mode active'));
+  ok('port-channel 3560 encapsulation', text.includes('interface Port-channel1\n switchport trunk encapsulation dot1q\n switchport mode trunk'));
+  ok('native warning when not in list', warnings.some((w) => w.includes('Native VLAN 99')));
+  const svi = device('l3switch', { interfaces: [iface({ name: 'vlan 30', v4: '192.168.30.1/24' })] });
+  ok('svi needs vlan', build(svi).warnings.some((w) => w.includes("VLAN 30 isn't in the VLAN list")));
+  const s3650 = device('l3switch', { model: '3650', trunk: 'g1/0/1' });
+  ok('3650 skips encapsulation', !build(s3650).text.includes('encapsulation dot1q'));
+}
+{
+  const s = device('switch', { vlans: [{ id: '10', name: 'A', ports: 'f0/1-5' }], trunk: 'f0/5' });
+  ok('port used twice warned', build(s).warnings.some((w) => w.includes('set up twice')));
+}
+
+// Lab checks
+function lab(devices, links) {
+  const infos = devices.map((d) => g.analyze(d));
+  return g.checkLab({ devices, links: links.map(([a, ai, b, bi]) => ({ a: a.id, ai, b: b.id, bi })) }, infos);
+}
+const levels = (result) => result.links.map((l) => l.notes.map((n) => n.level).join(','));
+{
+  const r1 = device('router', { hostname: 'R1', interfaces: [iface({ name: 's0/0/0', v4: '10.0.0.1/30' })], ospf: true });
+  const r2 = device('router', { hostname: 'R2', interfaces: [iface({ name: 's0/0/0', v4: '10.0.0.2/30' })], ospf: true });
+  const r3 = device('router', { hostname: 'R3', interfaces: [iface({ name: 's0/0/0', v4: '10.0.0.6/30' })], eigrp: true });
+  eq('matching serial link', levels(lab([r1, r2], [[r1, 's0/0/0', r2, 's0/0/0']])), ['ok,ok']);
+  const bad = lab([r1, r3], [[r1, 's0/0/0', r3, 's0/0/0']]);
+  ok('subnet mismatch', bad.links[0].notes.some((n) => n.level === 'bad' && n.text.includes('10.0.0.4/30')));
+  const r4 = device('router', { hostname: 'R4', interfaces: [iface({ name: 's0/0/0', v4: '10.0.0.2/30' })], ospf: true, ospfArea: '1' });
+  ok('area mismatch', lab([r1, r4], [[r1, 's0/0/0', r4, 's0/0/0']]).links[0].notes.some((n) => n.text.includes('area 1')));
+  const r5 = device('router', { hostname: 'R5', interfaces: [iface({ name: 's0/0/0', v4: '10.0.0.2/30' })], ospf: true, passive: 's0/0/0' });
+  ok('passive on link', lab([r1, r5], [[r1, 's0/0/0', r5, 's0/0/0']]).links[0].notes.some((n) => n.text.includes('passive')));
+  ok('unconfigured router port', lab([r1, r2], [[r1, 'g0/1', r2, 's0/0/0']]).links[0].notes.some((n) => n.text.includes("isn't configured")));
+}
+{
+  const r1 = device('router', { hostname: 'R1', interfaces: [iface({ name: 'g0/0.10', v4: '192.168.10.1/24' }), iface({ name: 'g0/0.99', v4: '192.168.99.1/24' })] });
+  const s1 = device('switch', { hostname: 'S1', vlans: [{ id: '10', name: '', ports: '' }, { id: '99', name: '', ports: '' }], trunk: 'g0/1', native: '99', mgmtVlan: '99', mgmtIp: '192.168.99.2/24', gateway: '192.168.99.1' });
+  const result = lab([r1, s1], [[r1, 'g0/0', s1, 'g0/1']]);
+  ok('native vlan used by subinterface', result.links[0].notes.some((n) => n.level === 'bad' && n.text.includes('untagged')));
+  const s2 = device('switch', { hostname: 'S2', vlans: [{ id: '10', name: '', ports: '' }], mgmtVlan: '1' });
+  ok('router on a stick needs trunk', lab([r1, s2], [[r1, 'g0/0', s2, 'f0/1']]).links[0].notes.some((n) => n.text.includes('must be a trunk')));
+  const s3 = device('switch', { hostname: 'S3', vlans: [{ id: '10', name: '', ports: '' }, { id: '99', name: '', ports: '' }], trunk: 'g0/1', native: '999', mgmtIp: '192.168.99.3/24', mgmtVlan: '99', gateway: '192.168.99.1' });
+  const good = lab([r1, s3], [[r1, 'g0/0', s3, 'g0/1']]);
+  eq('router on a stick ok', levels(good), ['ok']);
+  eq('gateway found', good.devices.get(s3.id), []);
+  const s4 = device('switch', { hostname: 'S4', mgmtIp: '192.168.99.4/24', mgmtVlan: '99', gateway: '192.168.99.254' });
+  ok('gateway missing', lab([r1, s4], []).devices.get(s4.id).some((w) => w.includes("isn't configured on any device")));
+}
+{
+  const a = device('switch', { hostname: 'S1', channels: [{ ...g.BLANK_ROW.channels, id: '1', ports: 'f0/1-2', protocol: 'lacp-passive' }] });
+  const b = device('switch', { hostname: 'S2', channels: [{ ...g.BLANK_ROW.channels, id: '1', ports: 'f0/1-2', protocol: 'lacp-passive' }] });
+  ok('passive/passive fails', lab([a, b], [[a, 'f0/1', b, 'f0/1']]).links[0].notes.some((n) => n.text.includes('neither side')));
+  b.channels[0].protocol = 'lacp-active';
+  eq('active/passive ok', levels(lab([a, b], [[a, 'f0/1', b, 'f0/1']])), ['ok,ok']);
+  b.channels[0].protocol = 'pagp-desirable';
+  ok('lacp vs pagp fails', lab([a, b], [[a, 'f0/1', b, 'f0/1']]).links[0].notes.some((n) => n.text.includes('same protocol')));
+  const c = device('switch', { hostname: 'S3', trunk: 'f0/1', native: '99', vlans: [{ id: '99', name: '', ports: '' }] });
+  const d = device('switch', { hostname: 'S4', trunk: 'f0/1' });
+  ok('native mismatch', lab([c, d], [[c, 'f0/1', d, 'f0/1']]).links[0].notes.some((n) => n.text.includes('Native VLAN mismatch')));
+  const e = device('switch', { hostname: 'S5', vlans: [{ id: '10', name: '', ports: 'f0/1' }] });
+  ok('trunk to access', lab([c, e], [[c, 'f0/1', e, 'f0/1']]).links[0].notes.some((n) => n.text.includes('access port')));
+}
+{
+  const r1 = device('router', { hostname: 'R1', interfaces: [iface({ name: 'g0/0', v4: '192.168.1.1/24' })] });
+  const r2 = device('router', { hostname: 'R1', interfaces: [iface({ name: 'g0/0', v4: '192.168.1.1/24' })] });
+  const result = lab([r1, r2], []);
+  ok('duplicate hostname', result.general.some((w) => w.includes('Two devices')));
+  ok('duplicate address', result.devices.get(r1.id).some((w) => w.includes('used on both')));
+}
+
+// Verify commands
+{
+  const r1 = device('router', { interfaces: [iface({ name: 's0/0/0', v4: '10.0.0.1/30', nat: 'outside' }), iface({ name: 'g0/0', v4: '192.168.1.1/24', nat: 'inside', dhcp: true })], natMode: 'interface', ospf: true });
+  const r2 = device('router', { hostname: 'R2', interfaces: [iface({ name: 's0/0/0', v4: '10.0.0.2/30' })], ospf: true, routerId: '2.2.2.2' });
+  const infos = [g.analyze(r1), g.analyze(r2)];
+  const groups = g.verifyCommands(infos[0], { links: [{ a: r1.id, ai: 's0/0/0', b: r2.id, bi: 's0/0/0' }] }, infos);
+  const cmds = groups.flatMap((x) => x.items.map((i) => i.cmd));
+  ok('verify ping peer', cmds.includes('ping 10.0.0.2'));
+  ok('verify nat', cmds.includes('show ip nat translations'));
+  ok('verify dhcp', cmds.includes('show ip dhcp binding'));
+  ok('verify ospf neighbor names peer', groups.find((x) => x.title === 'OSPF').items[0].look.includes('R2 (2.2.2.2)'));
+}
+
+// Running-config reader
+eq('type 7 decode', decodeType7('0822455D0A16'), 'cisco');
+const routerConfig = `R1#show running-config
+Building configuration...
+
+Current configuration : 1500 bytes
+!
+version 15.1
+no service timestamps log datetime msec
+service password-encryption
+!
+hostname R1
+!
+enable secret 5 $1$mERr$hx5rVt7rPNoS4wqbXKX7m0
+!
+ip dhcp excluded-address 192.168.10.1 192.168.10.10
+!
+ip dhcp pool SALES
+ network 192.168.10.0 255.255.255.0
+ default-router 192.168.10.1
+ dns-server 8.8.8.8
+!
+no ip domain-lookup
+ip domain-name its.local
+username admin secret 5 $1$mERr$abc
+!
+ipv6 unicast-routing
+!
+interface GigabitEthernet0/0
+ no ip address
+ duplex auto
+ speed auto
+!
+interface GigabitEthernet0/0.10
+ description Sales
+ encapsulation dot1Q 10
+ ip address 192.168.10.1 255.255.255.0
+ ip nat inside
+ ipv6 address FE80::1 link-local
+ ipv6 address 2001:DB8:ACAD:10::1/64
+ ipv6 nd other-config-flag
+ ipv6 dhcp server SALES_V6
+!
+interface Serial0/0/0
+ ip address 209.165.200.225 255.255.255.252
+ ip nat outside
+ ip access-group 101 in
+!
+interface Serial0/0/1
+ no ip address
+ shutdown
+!
+ipv6 dhcp pool SALES_V6
+ dns-server 2001:4860:4860::8888
+ domain-name its.local
+!
+router ospf 1
+ router-id 1.1.1.1
+ network 192.168.10.0 0.0.0.255 area 0
+ passive-interface GigabitEthernet0/0.10
+ default-information originate
+!
+ip nat inside source list 1 interface Serial0/0/0 overload
+ip nat inside source static tcp 192.168.10.10 80 209.165.200.225 80
+ip classless
+ip route 0.0.0.0 0.0.0.0 209.165.200.226
+!
+access-list 1 permit 192.168.10.0 0.0.0.255
+access-list 101 permit tcp any host 209.165.200.225 eq www
+access-list 101 deny ip any any
+!
+banner motd ^CAuthorized access only^C
+!
+line con 0
+ password 7 0822455D0A16
+ login
+!
+line vty 0 4
+ login local
+ transport input ssh
+!
+end`;
+{
+  const { device: d, notes } = parseRunningConfig(routerConfig);
+  eq('read type', d.type, 'router');
+  eq('read hostname', d.hostname, 'R1');
+  eq('read console password', d.consolePassword, 'cisco');
+  eq('hashed secret left blank', d.enableSecret, '');
+  ok('hash note', notes.some((n) => n.includes('hash')));
+  eq('read interfaces', d.interfaces.map((i) => i.name), ['g0/0.10', 's0/0/0']);
+  eq('read sub', [d.interfaces[0].v4, d.interfaces[0].v6, d.interfaces[0].ll, d.interfaces[0].nat, d.interfaces[0].dhcp, d.interfaces[0].v6mode], ['192.168.10.1/24', '2001:db8:acad:10::1/64', 'fe80::1', 'inside', true, 'stateless']);
+  eq('read dhcp reserve', d.dhcpReserve, '10');
+  eq('read dns', [d.dns, d.dns6, d.dhcpDomain], ['8.8.8.8', '2001:4860:4860::8888', 'its.local']);
+  eq('read ssh', [d.ssh, d.sshUser, d.domain], [true, 'admin', 'its.local']);
+  eq('read nat', [d.natMode, d.natAcl], ['interface', '1']);
+  eq('read forward', d.forwards.map((f) => [f.proto, f.local, f.localPort, f.global, f.globalPort]), [['tcp', '192.168.10.10', '80', '', '80']]);
+  eq('read routes', d.routes, [{ dest: '0.0.0.0/0', via: '209.165.200.226' }]);
+  eq('read ospf', [d.ospf, d.ospfPid, d.routerId, d.passive, d.originate, d.exclude], [true, '1', '1.1.1.1', 'g0/0.10', true, 's0/0/0']);
+  eq('nat acl dropped, others kept', d.acls.map((a) => [a.name, a.kind, a.apply]), [['101', 'extended', 's0/0/0 in']]);
+  eq('read banner', d.banner, 'Authorized access only');
+  const rebuilt = build(Object.assign(d, { enableSecret: 'class', sshSecret: 'x' }));
+  ok('round trip builds', has(rebuilt.text, 'ip nat inside source list 1 interface Serial0/0/0 overload') && has(rebuilt.text, 'access-list 101 permit tcp any host 209.165.200.225 eq 80'));
+  eq('round trip warnings', rebuilt.warnings, []);
+}
+{
+  const ports = Array.from({ length: 24 }, (_, i) => `interface FastEthernet0/${i + 1}\n${i < 10 ? ' switchport access vlan 10\n switchport mode access' : i < 12 ? ' channel-group 1 mode active\n switchport mode trunk' : i >= 20 ? ' shutdown' : ''}\n!`).join('\n');
+  const text = `hostname S1\n!\nvlan 10\n name Sales\n!\n${ports}\ninterface Port-channel1\n switchport mode trunk\n switchport trunk native vlan 99\n!\ninterface GigabitEthernet0/1\n switchport mode trunk\n switchport trunk native vlan 99\n!\ninterface Vlan1\n no ip address\n shutdown\n!\ninterface Vlan99\n ip address 192.168.99.2 255.255.255.0\n!\nip default-gateway 192.168.99.1\n!\nline vty 0 4\n password 7 0822455D0A16\n login\nline vty 5 15\n login\n!\nend`;
+  const { device: d } = parseRunningConfig(text);
+  eq('switch type', d.type, 'switch');
+  eq('switch vlans', d.vlans.map((v) => [v.id, v.name, v.ports]), [['10', 'Sales', 'f0/1-10']]);
+  eq('switch trunk', [d.trunk, d.native], ['g0/1', '99']);
+  eq('switch channel', d.channels.map((c) => [c.id, c.ports, c.protocol, c.mode]), [['1', 'f0/11-12', 'lacp-active', 'trunk']]);
+  eq('switch unused', d.unused, 'f0/21-24');
+  eq('switch mgmt', [d.mgmtVlan, d.mgmtIp, d.gateway, d.vtyPassword], ['99', '192.168.99.2/24', '192.168.99.1', 'cisco']);
+}
+{
+  const { device: d } = parseRunningConfig('hostname MLS1\nip routing\n!\nvlan 10\n!\ninterface GigabitEthernet0/1\n no switchport\n ip address 10.0.0.1 255.255.255.252\n!\ninterface Vlan10\n ip address 192.168.10.1 255.255.255.0\n ip helper-address 10.0.0.2\n!\nrouter eigrp 10\n network 10.0.0.0 0.0.0.3\n network 192.168.10.0\n!\nend');
+  eq('l3 type', d.type, 'l3switch');
+  eq('l3 interfaces', d.interfaces.map((i) => [i.name, i.v4, i.helper]), [['g0/1', '10.0.0.1/30', ''], ['vlan 10', '192.168.10.1/24', '10.0.0.2']]);
+  eq('l3 eigrp', [d.eigrp, d.eigrpAs, d.exclude], [true, '10', '']);
+}
+let failedParse = false;
+try { parseRunningConfig('just some words'); } catch { failedParse = true; }
+ok('non-config refused', failedParse);
+
+const failed = results.filter((r) => !r.ok);
+document.getElementById('out').textContent = `${results.length - failed.length}/${results.length} passed\n` +
+  failed.map((f) => `FAIL ${f.name}: ${f.detail}`).join('\n');
+window.testResults = { passed: results.length - failed.length, total: results.length, failed };
+</script>

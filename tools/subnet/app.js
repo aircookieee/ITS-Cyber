@@ -3,6 +3,7 @@ import * as ip from './ipv4.js';
 import { $, $$, count, plural, esc, mono, saved, save, sessionKey, setMessage, showError, copyText } from './ui.js';
 import * as v6view from './v6view.js';
 import * as ios from './ios.js';
+import * as iosref from './iosref.js';
 import * as v6 from './ipv6.js';
 
 const fmt = ip.format;
@@ -939,6 +940,7 @@ renderScore();
 
 v6view.init();
 ios.init({ vlsmAllocations: () => vlsmResult?.allocations });
+iosref.init();
 selectView(location.hash.slice(1) || saved.tab || 'calc');
 new ResizeObserver(() => positionBits()).observe(bitsEl);
 document.fonts?.ready.then(positionBits);

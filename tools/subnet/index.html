@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Network calculator · cookiebox.moe</title>
-  <meta name="description" content="IPv4 and IPv6 subnetting, VLSM, route summaries, practice exercises and a Cisco IOS configuration builder for Packet Tracer.">
+  <meta name="description" content="IPv4 and IPv6 subnetting, VLSM, route summaries, practice exercises and a Packet Tracer lab builder for Cisco IOS configurations, with an IOS command reference.">
   <meta name="theme-color" content="#17131f">
   <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
   <link rel="preload" href="../assets/fonts/cascadia-mono.ttf" as="font" type="font/ttf" crossorigin>
@@ -44,7 +44,8 @@
         </div>
         <div class="nav-group">
           <p class="nav-label">Packet Tracer</p>
-          <a href="#ios" data-view="ios">IOS configuration</a>
+          <a href="#ios" data-view="ios">Lab builder</a>
+          <a href="#iosref" data-view="iosref">Command reference</a>
         </div>
         <div class="nav-group">
           <p class="nav-label">Study</p>
@@ -324,25 +325,57 @@
           </div>
         </section>
 
-        <!-- Cisco IOS -->
+        <!-- Packet Tracer lab builder -->
         <section class="view panel-box" id="view-ios" aria-labelledby="ios-title" hidden>
-          <h2 class="view-title" id="ios-title">IOS configuration</h2>
-          <p class="panel-intro">Fill in what the device needs and paste the result into the Packet Tracer CLI. Commands match the IOS 15 routers and 2960 switches in Packet Tracer.</p>
+          <h2 class="view-title" id="ios-title">Lab builder</h2>
+          <p class="panel-intro">Add each device in your Packet Tracer lab, fill in what it needs, and paste its configuration into that device's CLI. Commands match the IOS 15 routers, 2960 switches and 3560/3650 Layer 3 switches in Packet Tracer.</p>
+
+          <div class="lab-bar">
+            <div class="device-tabs" id="ios-devices" role="tablist" aria-label="Devices in the lab"></div>
+            <div class="lab-add">
+              <button class="button small" type="button" data-new="router"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Router</button>
+              <button class="button small" type="button" data-new="switch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Switch</button>
+              <button class="button small" type="button" data-new="l3switch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Layer 3 switch</button>
+            </div>
+          </div>
+          <p class="undo-bar" id="ios-undo" hidden><span></span> <button class="button small" type="button" id="ios-undo-button">Undo</button></p>
+
           <div class="ios-layout">
-            <form class="ios-form" id="ios-form" autocomplete="off">
-              <div class="input-row">
+            <form class="ios-form" id="ios-form" autocomplete="off" role="tabpanel" aria-labelledby="ios-output-title">
+              <div class="input-row device-row">
                 <fieldset class="field">
                   <legend class="field-label">Device</legend>
                   <div class="segmented">
-                    <label><input type="radio" name="ios-device" value="router" data-key="device"><span>Router</span></label>
-                    <label><input type="radio" name="ios-device" value="switch" data-key="device"><span>Switch</span></label>
+                    <label><input type="radio" name="ios-type" value="router" data-key="type"><span>Router</span></label>
+                    <label><input type="radio" name="ios-type" value="switch" data-key="type"><span>Switch</span></label>
+                    <label><input type="radio" name="ios-type" value="l3switch" data-key="type"><span>Layer 3 switch</span></label>
                   </div>
                 </fieldset>
                 <div class="field grow">
                   <label for="ios-hostname">Hostname</label>
                   <input class="input mono" id="ios-hostname" data-key="hostname" spellcheck="false">
                 </div>
+                <div class="field small-field" data-device="l3switch">
+                  <label for="ios-model">Model</label>
+                  <select class="input" id="ios-model" data-key="model">
+                    <option value="3560">3560</option>
+                    <option value="3650">3650</option>
+                  </select>
+                </div>
+                <button class="button small remove-device" type="button" id="ios-remove-device">Remove device</button>
               </div>
+
+              <details class="ios-section" id="ios-read">
+                <summary><span class="section-title">Read a running-config</span></summary>
+                <p class="hint section-hint">On the device, run <span class="mono">show running-config</span>, press space until the end, then copy it and paste it here. Passwords saved with type 7 are decoded; secrets stored as a hash have to be typed again.</p>
+                <label class="visually-hidden" for="ios-paste">Running configuration</label>
+                <textarea class="input mono paste-box" id="ios-paste" rows="7" spellcheck="false" placeholder="hostname R1&#10;!&#10;interface GigabitEthernet0/0&#10; ip address 192.168.10.1 255.255.255.0"></textarea>
+                <div class="list-actions">
+                  <button class="button small primary" type="button" id="ios-paste-replace">Replace this device</button>
+                  <button class="button small" type="button" id="ios-paste-add">Add as a new device</button>
+                </div>
+                <div class="paste-result" id="ios-paste-msg" aria-live="polite"></div>
+              </details>
 
               <details class="ios-section" open>
                 <summary><span class="section-title">Passwords and access</span></summary>
@@ -364,39 +397,19 @@
                 </div>
               </details>
 
-              <details class="ios-section" data-device="router" open>
+              <details class="ios-section" data-device="router l3switch" open>
                 <summary><span class="section-title">Interfaces</span></summary>
-                <p class="hint section-hint">IPv4 as 192.168.10.1/24. IPv6 as 2001:db8:acad:10::1/64, or a /64 prefix followed by eui-64. A name like g0/0.10 becomes a subinterface for VLAN 10.</p>
+                <p class="hint section-hint" data-device="router">IPv4 as 192.168.10.1/24, or dhcp to get one from the ISP. IPv6 as 2001:db8:acad:10::1/64, a /64 followed by eui-64, or autoconfig. A name like g0/0.10 becomes a subinterface for VLAN 10.</p>
+                <p class="hint section-hint" data-device="l3switch">vlan 10 makes the gateway for VLAN 10. A port such as g0/1 becomes a routed port with its own address. The DHCP relay forwards a VLAN's requests to a server elsewhere.</p>
                 <div class="list" id="ios-interfaces"></div>
                 <div class="list-actions">
                   <button class="button small" type="button" data-add="interfaces"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add interface</button>
                   <button class="button small" type="button" id="ios-import">Import VLSM subnets</button>
                 </div>
                 <p class="hint" id="ios-import-msg" aria-live="polite"></p>
-                <div class="ios-grid">
-                  <div class="field"><label for="ios-dns">DNS server for DHCP pools</label><input class="input mono" id="ios-dns" data-key="dns" spellcheck="false" placeholder="8.8.8.8"></div>
-                </div>
               </details>
 
-              <details class="ios-section" data-device="router" open>
-                <summary><span class="section-title">Routing</span></summary>
-                <p class="hint section-hint">Static routes take an IPv4 or IPv6 destination. The next hop is an address or an exit interface such as s0/0/0.</p>
-                <div class="list" id="ios-routes"></div>
-                <div class="list-actions">
-                  <button class="button small" type="button" data-add="routes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add static route</button>
-                </div>
-                <div class="check-list">
-                  <label class="check"><input type="checkbox" data-key="ospf"><span>Run OSPF on every interface with an IPv4 address</span></label>
-                  <label class="check"><input type="checkbox" data-key="ospf3"><span>Run OSPFv3 on every interface with an IPv6 address</span></label>
-                </div>
-                <div class="ios-grid" data-when="ospf|ospf3">
-                  <div class="field"><label for="ios-ospf-pid">Process ID</label><input class="input mono" id="ios-ospf-pid" data-key="ospfPid" inputmode="numeric"></div>
-                  <div class="field"><label for="ios-ospf-area">Area</label><input class="input mono" id="ios-ospf-area" data-key="ospfArea" inputmode="numeric"></div>
-                  <div class="field"><label for="ios-ospf-rid">Router ID</label><input class="input mono" id="ios-ospf-rid" data-key="routerId" placeholder="1.1.1.1" spellcheck="false"></div>
-                </div>
-              </details>
-
-              <details class="ios-section" data-device="switch" open>
+              <details class="ios-section" data-device="switch l3switch" open>
                 <summary><span class="section-title">VLANs and ports</span></summary>
                 <p class="hint section-hint">Ports as f0/1-10 or f0/1-5, f0/7. Each VLAN's ports become access ports in that VLAN.</p>
                 <div class="list" id="ios-vlans"></div>
@@ -406,7 +419,17 @@
                 <div class="ios-grid">
                   <div class="field"><label for="ios-trunk">Trunk ports</label><input class="input mono" id="ios-trunk" data-key="trunk" spellcheck="false" placeholder="g0/1"></div>
                   <div class="field"><label for="ios-native">Native VLAN</label><input class="input mono" id="ios-native" data-key="native" inputmode="numeric" placeholder="1"></div>
+                  <div class="field"><label for="ios-allowed">Allowed VLANs</label><input class="input mono" id="ios-allowed" data-key="allowed" spellcheck="false" placeholder="all"></div>
                   <div class="field"><label for="ios-unused">Unused ports to shut down</label><input class="input mono" id="ios-unused" data-key="unused" spellcheck="false" placeholder="f0/21-24"></div>
+                </div>
+              </details>
+
+              <details class="ios-section" data-device="switch l3switch">
+                <summary><span class="section-title">EtherChannel</span></summary>
+                <p class="hint section-hint">Bundle parallel links between two switches into one. Trunk channels use the trunk settings above, so leave their member ports out of the trunk ports field.</p>
+                <div class="list" id="ios-channels"></div>
+                <div class="list-actions">
+                  <button class="button small" type="button" data-add="channels"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add EtherChannel</button>
                 </div>
               </details>
 
@@ -418,18 +441,131 @@
                   <div class="field"><label for="ios-gateway">Default gateway</label><input class="input mono" id="ios-gateway" data-key="gateway" spellcheck="false" placeholder="192.168.99.1"></div>
                 </div>
               </details>
+
+              <details class="ios-section" data-device="router l3switch">
+                <summary><span class="section-title">DHCP</span></summary>
+                <p class="hint section-hint">Tick DHCP pool on an interface to serve its subnet. Each interface's IPv6 setting picks SLAAC, stateless DHCPv6 (SLAAC plus DNS) or stateful DHCPv6.</p>
+                <div class="ios-grid">
+                  <div class="field"><label for="ios-dhcp-reserve">Addresses kept out of each pool</label><input class="input mono" id="ios-dhcp-reserve" data-key="dhcpReserve" inputmode="numeric" placeholder="10"></div>
+                  <div class="field"><label for="ios-dns">DNS server</label><input class="input mono" id="ios-dns" data-key="dns" spellcheck="false" placeholder="8.8.8.8"></div>
+                  <div class="field"><label for="ios-dns6">IPv6 DNS server</label><input class="input mono" id="ios-dns6" data-key="dns6" spellcheck="false" placeholder="2001:4860:4860::8888"></div>
+                  <div class="field"><label for="ios-dhcp-domain">Domain name</label><input class="input mono" id="ios-dhcp-domain" data-key="dhcpDomain" spellcheck="false" placeholder="its.local"></div>
+                </div>
+              </details>
+
+              <details class="ios-section" data-device="router l3switch" open>
+                <summary><span class="section-title">Routing</span></summary>
+                <p class="hint section-hint">Static routes take an IPv4 or IPv6 destination. The next hop is an address or an exit interface such as s0/0/0.</p>
+                <div class="list" id="ios-routes"></div>
+                <div class="list-actions">
+                  <button class="button small" type="button" data-add="routes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add static route</button>
+                </div>
+                <div class="check-list">
+                  <label class="check"><input type="checkbox" data-key="ospf"><span>OSPF on the interfaces with an IPv4 address</span></label>
+                  <label class="check"><input type="checkbox" data-key="ospf3"><span>OSPFv3 on the interfaces with an IPv6 address</span></label>
+                  <label class="check"><input type="checkbox" data-key="eigrp"><span>EIGRP</span></label>
+                  <label class="check"><input type="checkbox" data-key="rip"><span>RIP version 2</span></label>
+                </div>
+                <div class="ios-grid" data-when="ospf|ospf3|eigrp">
+                  <div class="field" data-when="ospf|ospf3"><label for="ios-ospf-pid">OSPF process ID</label><input class="input mono" id="ios-ospf-pid" data-key="ospfPid" inputmode="numeric"></div>
+                  <div class="field" data-when="ospf|ospf3"><label for="ios-ospf-area">OSPF area</label><input class="input mono" id="ios-ospf-area" data-key="ospfArea" inputmode="numeric"></div>
+                  <div class="field" data-when="eigrp"><label for="ios-eigrp-as">EIGRP AS number</label><input class="input mono" id="ios-eigrp-as" data-key="eigrpAs" inputmode="numeric"></div>
+                  <div class="field"><label for="ios-ospf-rid">Router ID</label><input class="input mono" id="ios-ospf-rid" data-key="routerId" placeholder="1.1.1.1" spellcheck="false"></div>
+                </div>
+                <div class="ios-grid" data-when="ospf|ospf3|eigrp|rip">
+                  <div class="field"><label for="ios-passive">Passive interfaces</label><input class="input mono" id="ios-passive" data-key="passive" placeholder="g0/0.10, g0/0.20" spellcheck="false"></div>
+                  <div class="field"><label for="ios-exclude">Leave out of routing</label><input class="input mono" id="ios-exclude" data-key="exclude" placeholder="s0/0/1" spellcheck="false"></div>
+                </div>
+                <div class="check-list" data-when="ospf|ospf3|eigrp|rip">
+                  <label class="check"><input type="checkbox" data-key="originate"><span>Share this router's default route with the others</span></label>
+                </div>
+              </details>
+
+              <details class="ios-section" data-device="router">
+                <summary><span class="section-title">NAT and port forwarding</span></summary>
+                <p class="hint section-hint">In Interfaces, set the LAN interfaces to NAT inside and the ISP link to NAT outside. PAT lets every inside host share one public address.</p>
+                <fieldset class="field">
+                  <legend class="field-label">Translate inside hosts</legend>
+                  <div class="segmented compact nat-mode">
+                    <label><input type="radio" name="ios-nat" value="none" data-key="natMode"><span>No</span></label>
+                    <label><input type="radio" name="ios-nat" value="interface" data-key="natMode"><span>PAT on the outside interface</span></label>
+                    <label><input type="radio" name="ios-nat" value="pool" data-key="natMode"><span>From a pool</span></label>
+                  </div>
+                </fieldset>
+                <div class="ios-grid" data-when="natMode!=none">
+                  <div class="field"><label for="ios-nat-acl">ACL of inside addresses</label><input class="input mono" id="ios-nat-acl" data-key="natAcl" spellcheck="false" placeholder="1"></div>
+                </div>
+                <p class="hint field-note" data-when="natMode!=none">Built from the NAT inside subnets, unless an access list below has this number or name.</p>
+                <div class="ios-grid" data-when="natMode=pool">
+                  <div class="field"><label for="ios-pool-name">Pool name</label><input class="input mono" id="ios-pool-name" data-key="natPoolName" spellcheck="false"></div>
+                  <div class="field"><label for="ios-pool-start">First public address</label><input class="input mono" id="ios-pool-start" data-key="natPoolStart" spellcheck="false" placeholder="209.165.200.226"></div>
+                  <div class="field"><label for="ios-pool-end">Last public address</label><input class="input mono" id="ios-pool-end" data-key="natPoolEnd" spellcheck="false" placeholder="209.165.200.230"></div>
+                  <div class="field"><label for="ios-pool-prefix">Prefix or mask</label><input class="input mono" id="ios-pool-prefix" data-key="natPoolPrefix" spellcheck="false" placeholder="/29"></div>
+                </div>
+                <div class="check-list" data-when="natMode=pool">
+                  <label class="check"><input type="checkbox" data-key="natOverload"><span>Overload: share the pool's addresses using ports (PAT)</span></label>
+                </div>
+                <h4 class="sub-title">Port forwarding and static NAT</h4>
+                <p class="hint section-hint">Make a server inside reachable from outside. Leave the public address empty to use the outside interface's own.</p>
+                <div class="list" id="ios-forwards"></div>
+                <div class="list-actions">
+                  <button class="button small" type="button" data-add="forwards"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add port forward</button>
+                </div>
+              </details>
+
+              <details class="ios-section" data-device="router l3switch">
+                <summary><span class="section-title">Access lists</span></summary>
+                <p class="hint section-hint">Write rules as in IOS, with /24 allowed in place of wildcard masks: <span class="mono">permit 192.168.10.0/24</span>, <span class="mono">deny tcp any host 10.0.0.5 eq 80</span>, <span class="mono">permit ip any any</span>. Apply to <span class="mono">g0/0 in</span>, <span class="mono">s0/0/0 out</span> or <span class="mono">vty</span>. Standard ACLs go close to the destination, extended ones close to the source.</p>
+                <div class="list" id="ios-acls"></div>
+                <div class="list-actions">
+                  <button class="button small" type="button" data-add="acls"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add access list</button>
+                </div>
+              </details>
             </form>
 
             <aside class="ios-output" aria-labelledby="ios-output-title">
               <div class="ios-output-head">
                 <h3 class="section-title" id="ios-output-title">Configuration</h3>
-                <button class="button small" type="button" data-copy="ios"><span>Copy</span></button>
+                <button class="button small" type="button" id="ios-copy"><span>Copy</span></button>
               </div>
-              <label class="check small-check"><input type="checkbox" data-key="wrap" form="ios-form"><span>Start with enable and configure terminal, end with write memory</span></label>
+              <div class="segmented compact" role="radiogroup" aria-label="Show">
+                <label><input type="radio" name="ios-pane" value="config" checked><span>Configuration</span></label>
+                <label><input type="radio" name="ios-pane" value="verify"><span>Check it works</span></label>
+              </div>
+              <label class="check small-check" data-pane="config"><input type="checkbox" id="ios-wrap"><span>Start with enable and configure terminal, end with write memory</span></label>
               <ul class="warnings" id="ios-warnings" aria-live="polite"></ul>
-              <pre class="code" id="ios-code"></pre>
+              <pre class="code" id="ios-code" data-pane="config"></pre>
+              <div class="verify" id="ios-verify" data-pane="verify" hidden></div>
             </aside>
           </div>
+
+          <div class="lab-links">
+            <h3 class="section-title">Links between devices</h3>
+            <p class="hint section-hint">List which interfaces are cabled together, as in your topology. Each link is checked for matching subnets, trunk and VLAN settings, EtherChannel modes and routing neighbors.</p>
+            <ul class="warnings" id="ios-lab-warnings" hidden></ul>
+            <div class="list" id="ios-links"></div>
+            <div class="list-actions">
+              <button class="button small" type="button" data-add="links"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add link</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- IOS command reference -->
+        <section class="view panel-box" id="view-iosref" aria-labelledby="iosref-title" hidden>
+          <h2 class="view-title" id="iosref-title">Command reference</h2>
+          <p class="panel-intro">IOS commands used in the course, by topic. The prompt shows the mode each command is typed in.</p>
+          <div class="input-row">
+            <div class="field grow">
+              <label for="ref-search">Search</label>
+              <input class="input" id="ref-search" type="search" placeholder="trunk, ospf neighbor, nat..." spellcheck="false" aria-describedby="ref-count">
+            </div>
+            <div class="field">
+              <label for="ref-topic">Topic</label>
+              <select class="input" id="ref-topic"></select>
+            </div>
+          </div>
+          <p class="hint ref-count" id="ref-count" aria-live="polite"></p>
+          <div id="ref-results"></div>
         </section>
 
         <!-- Practice -->
