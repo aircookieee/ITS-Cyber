@@ -1,13 +1,19 @@
+// First, so the page is in the chosen language before any view is built.
+import './i18n.js';
 import * as ip from './ipv4.js';
 
-import { $, $$, count, plural, esc, mono, saved, save, sessionKey, setMessage, showError, copyText } from './ui.js';
+import { t, tm } from './i18n.js';
+import { $, $$, count, plural, esc, mono, saved, save, sessionKey, setMessage, showError, copyText, localized } from './ui.js';
 import * as v6view from './v6view.js';
 import * as ios from './ios.js';
 import * as iosref from './iosref.js';
 import * as v6 from './ipv6.js';
+import './rail.js';
 
 const fmt = ip.format;
-const ORDINAL = ['first', 'second', 'third', 'fourth'];
+const ORDINAL = [t('first'), t('second'), t('third'), t('fourth')];
+const PREFIX_HINT = t('/26, 255.255.255.192 or a wildcard');
+const ADDRESS_HINT = t('Add /26 or a mask after a space to set the prefix');
 const cidr = (network, prefix) => `${fmt(network)}/${prefix}`;
 
 /* Navigation */
@@ -39,7 +45,7 @@ const sidebarToggle = $('#sidebar-toggle');
 function setSidebar(collapsed) {
   layout.classList.toggle('sidebar-collapsed', collapsed);
   sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
-  const label = collapsed ? 'Expand the sidebar' : 'Collapse the sidebar';
+  const label = collapsed ? t('Expand the sidebar') : t('Collapse the sidebar');
   sidebarToggle.title = label;
   $('.visually-hidden', sidebarToggle).textContent = label;
 }
@@ -68,7 +74,7 @@ const bitsEl = $('#calc-bits');
 const calc = { address: ip.parseAddress('192.168.10.77'), prefix: 26 };
 const SUFFIX = /\s*(?:\/\s*\S*|\s+\S+)$/;
 
-const ROWS = ['Address', 'Mask', 'Network', 'Broadcast'];
+const ROWS = [t('Address'), t('Mask'), t('Network'), t('Broadcast')];
 const cells = [];
 const decimals = [];
 const cellRows = [];
@@ -77,7 +83,7 @@ const overlay = { bands: [], dividers: [], tag: null, ticks: [] };
 function buildBits() {
   let html = '';
   ROWS.forEach((name, r) => {
-    html += `<span class="bit-name r${r + 1}">${name}</span><span class="bit-cells r${r + 1}">`;
+    html += `<span class="bit-name r${r + 1}">${esc(name)}</span><span class="bit-cells r${r + 1}">`;
     for (let i = 0; i < 32; i++) {
       if (i && i % 8 === 0) html += '<span class="dot">.</span>';
       html += '<span class="bit"></span>';
@@ -183,7 +189,7 @@ bitsEl.addEventListener('pointermove', (event) => {
 function setPrefix(prefix) {
   calc.prefix = prefix;
   calcPrefix.value = `/${prefix}`;
-  setMessage(calcPrefix, '', '/26, 255.255.255.192 or a wildcard');
+  setMessage(calcPrefix, '', PREFIX_HINT);
   if (SUFFIX.test(calcAddress.value.trim())) {
     calcAddress.value = calcAddress.value.trim().replace(SUFFIX, `/${prefix}`);
   }
@@ -197,9 +203,9 @@ function readAddress() {
     if (prefix !== null) {
       calc.prefix = prefix;
       calcPrefix.value = `/${prefix}`;
-      setMessage(calcPrefix, '', '/26, 255.255.255.192 or a wildcard');
+      setMessage(calcPrefix, '', PREFIX_HINT);
     }
-    setMessage(calcAddress, '', 'Add /26 or a mask after a space to set the prefix');
+    setMessage(calcAddress, '', ADDRESS_HINT);
     return true;
   } catch (error) {
     setMessage(calcAddress, error.message);
@@ -214,7 +220,7 @@ calcPrefix.addEventListener('input', () => {
   try {
     const prefix = ip.parsePrefix(calcPrefix.value);
     calc.prefix = prefix;
-    setMessage(calcPrefix, '', '/26, 255.255.255.192 or a wildcard');
+    setMessage(calcPrefix, '', PREFIX_HINT);
     if (SUFFIX.test(calcAddress.value.trim())) {
       calcAddress.value = calcAddress.value.trim().replace(SUFFIX, `/${prefix}`);
     }
@@ -236,21 +242,21 @@ function calcFacts() {
   const hex = ip.octets(address).map((o) => o.toString(16).toUpperCase().padStart(2, '0')).join(' ');
   const noBroadcast = prefix >= 31;
   return [
-    { label: 'Network', value: cidr(info.network, prefix), lead: true },
-    { label: 'Broadcast', value: noBroadcast ? 'None' : fmt(info.broadcast), small: noBroadcast ? `a /${prefix} has none` : '', lead: true },
-    { label: 'Usable hosts', value: count(info.usable), lead: true },
-    { label: 'First host', value: fmt(info.first) },
-    { label: 'Last host', value: fmt(info.last) },
-    { label: 'Total addresses', value: count(info.total) },
-    { label: 'Subnet mask', value: fmt(info.mask) },
-    { label: 'Wildcard mask', value: fmt(info.wildcard) },
-    { label: 'Address class', value: klass.name, small: klass.prefix ? `classful default /${klass.prefix}` : klass.name === 'D' ? 'multicast, no host mask' : 'reserved, no host mask' },
-    { label: 'Address type', value: type.name, small: type.rfc || '', sans: true },
-    { label: 'Previous network', value: info.previous === null ? 'None' : cidr(info.previous, prefix) },
-    { label: 'Next network', value: info.next === null ? 'None' : cidr(info.next, prefix) },
-    { label: 'Address in hex', value: hex },
-    { label: 'Address as one number', value: String(address) },
-    { label: 'Host bits', value: String(32 - prefix), small: `network bits ${prefix}` },
+    { label: t('Network'), value: cidr(info.network, prefix), lead: true },
+    { label: t('Broadcast'), value: noBroadcast ? t('None') : fmt(info.broadcast), small: noBroadcast ? t('a /{prefix} has none', { prefix }) : '', lead: true },
+    { label: t('Usable hosts'), value: count(info.usable), lead: true },
+    { label: t('First host'), value: fmt(info.first) },
+    { label: t('Last host'), value: fmt(info.last) },
+    { label: t('Total addresses'), value: count(info.total) },
+    { label: t('Subnet mask'), value: fmt(info.mask) },
+    { label: t('Wildcard mask'), value: fmt(info.wildcard) },
+    { label: t('Address class'), value: klass.name, small: klass.prefix ? t('classful default /{prefix}', { prefix: klass.prefix }) : klass.name === 'D' ? t('multicast, no host mask') : t('reserved, no host mask') },
+    { label: t('Address type'), value: tm(type.name), small: type.rfc || '', sans: true },
+    { label: t('Previous network'), value: info.previous === null ? t('None') : cidr(info.previous, prefix) },
+    { label: t('Next network'), value: info.next === null ? t('None') : cidr(info.next, prefix) },
+    { label: t('Address in hex'), value: hex },
+    { label: t('Address as one number'), value: String(address) },
+    { label: t('Host bits'), value: String(32 - prefix), small: t('network bits {prefix}', { prefix }) },
   ];
 }
 
@@ -270,10 +276,10 @@ function renderCalc() {
 
   const note = $('#calc-note');
   let text = '';
-  if (prefix === 31) text = `A /31 has no network or broadcast address. Both ${mono(fmt(info.network))} and ${mono(fmt(info.broadcast))} can be used on a point-to-point link (RFC 3021).`;
-  else if (prefix === 32) text = `A /32 is a single address, used for loopbacks and host routes.`;
-  else if (info.isNetworkAddress) text = `${mono(fmt(address))} is the network address of this subnet, so it can't be assigned to a host.`;
-  else if (info.isBroadcastAddress) text = `${mono(fmt(address))} is the broadcast address of this subnet, so it can't be assigned to a host.`;
+  if (prefix === 31) text = t('A /31 has no network or broadcast address. Both {network} and {broadcast} can be used on a point-to-point link (RFC 3021).', { network: mono(fmt(info.network)), broadcast: mono(fmt(info.broadcast)) });
+  else if (prefix === 32) text = t('A /32 is a single address, used for loopbacks and host routes.');
+  else if (info.isNetworkAddress) text = t("{address} is the network address of this subnet, so it can't be assigned to a host.", { address: mono(fmt(address)) });
+  else if (info.isBroadcastAddress) text = t("{address} is the broadcast address of this subnet, so it can't be assigned to a host.", { address: mono(fmt(address)) });
   note.hidden = !text;
   note.innerHTML = text;
 
@@ -283,47 +289,61 @@ function renderCalc() {
   save({ calcAddress: calcAddress.value, calcPrefix: `/${prefix}` });
 }
 
+// The octet values where networks of this block size begin, as the vars of the sentence that lists them.
 function blockStarts(block) {
   const starts = [];
   for (let s = 0; s < 256; s += block) starts.push(s);
-  if (starts.length <= 8) return `${starts.slice(0, -1).join(', ')} and ${starts[starts.length - 1]}`;
-  return `${starts.slice(0, 4).join(', ')} and so on up to ${starts[starts.length - 1]}`;
+  const last = starts[starts.length - 1];
+  if (starts.length <= 8) return { long: false, list: starts.slice(0, -1).join(', '), last };
+  return { long: true, list: starts.slice(0, 4).join(', '), last };
+}
+
+function blockSentence(step) {
+  const starts = blockStarts(step.block);
+  const vars = { maskOctet: step.maskOctet, block: step.block, ordinal: ORDINAL[step.index], list: starts.list, last: starts.last };
+  return starts.long
+    ? t('Block size = 256 − {maskOctet} = {block}. In the {ordinal} octet, networks start at {list} and so on up to {last}.', vars)
+    : t('Block size = 256 − {maskOctet} = {block}. In the {ordinal} octet, networks start at {list} and {last}.', vars);
 }
 
 function stepsHtml(address, prefix) {
   const items = [];
   for (const step of ip.steps(address, prefix)) {
     if (step.kind === 'bits') {
-      if (prefix === 32) items.push(`/32 means all 32 bits are network bits, so there are no host bits.`);
-      else if (prefix === 0) items.push(`/0 means there are no network bits: all 32 bits are host bits.`);
-      else items.push(`/${prefix} means the first ${prefix} bits are the network part. That leaves 32 − ${prefix} = ${step.hostBits} host bits.`);
+      if (prefix === 32) items.push(t('/32 means all 32 bits are network bits, so there are no host bits.'));
+      else if (prefix === 0) items.push(t('/0 means there are no network bits: all 32 bits are host bits.'));
+      else items.push(t('/{prefix} means the first {prefix} bits are the network part. That leaves 32 − {prefix} = {hostBits} host bits.', { prefix, hostBits: step.hostBits }));
     } else if (step.kind === 'edge') {
       items.push(prefix === 32
-        ? `The mask is ${mono('255.255.255.255')}, so the network, first and last host are all ${mono(fmt(address))}. It's a host route.`
-        : `The mask is ${mono('0.0.0.0')}, so this matches every IPv4 address. It's the default route, ${mono('0.0.0.0/0')}.`);
+        ? t("The mask is {mask}, so the network, first and last host are all {address}. It's a host route.", { mask: mono('255.255.255.255'), address: mono(fmt(address)) })
+        : t("The mask is {mask}, so this matches every IPv4 address. It's the default route, {route}.", { mask: mono('0.0.0.0'), route: mono('0.0.0.0/0') }));
     } else if (step.kind === 'mask') {
       const parts = Array(Math.floor(prefix / 8)).fill(8);
       if (prefix % 8) parts.push(prefix % 8);
-      const sum = parts.length > 1 ? `${prefix} = ${parts.join(' + ')}, so the` : 'The';
-      items.push(`${sum} mask is ${mono(step.mask)}. The ${ORDINAL[step.index]} octet is the first one not entirely in the network part. Its mask value is ${mono(step.maskOctet)}.`);
+      const vars = { prefix, parts: parts.join(' + '), mask: mono(step.mask), ordinal: ORDINAL[step.index], value: mono(step.maskOctet) };
+      items.push(parts.length > 1
+        ? t('{prefix} = {parts}, so the mask is {mask}. The {ordinal} octet is the first one not entirely in the network part. Its mask value is {value}.', vars)
+        : t('The mask is {mask}. The {ordinal} octet is the first one not entirely in the network part. Its mask value is {value}.', vars));
     } else if (step.kind === 'block') {
       items.push(step.block === 256
-        ? `Block size = 256 − 0 = 256: the whole ${ORDINAL[step.index]} octet belongs to one network, which starts at 0.`
-        : `Block size = 256 − ${step.maskOctet} = ${step.block}. In the ${ORDINAL[step.index]} octet, networks start at ${blockStarts(step.block)}.`);
+        ? t('Block size = 256 − 0 = 256: the whole {ordinal} octet belongs to one network, which starts at 0.', { ordinal: ORDINAL[step.index] })
+        : blockSentence(step));
     } else if (step.kind === 'range') {
       const info = ip.describe(address, prefix);
-      const where = step.block === 256 ? `Any value of the ${ORDINAL[step.index]} octet is in that block` : `${step.value} is between ${step.start} and ${step.end}`;
-      let line = `${where}, so the network is ${mono(fmt(info.network))} and the broadcast is ${mono(fmt(info.broadcast))}.`;
-      if (step.index < 3) line += ` Octets after the ${ORDINAL[step.index]} become 0 in the network address and 255 in the broadcast.`;
+      const where = step.block === 256
+        ? t('Any value of the {ordinal} octet is in that block', { ordinal: ORDINAL[step.index] })
+        : t('{value} is between {start} and {end}', { value: step.value, start: step.start, end: step.end });
+      let line = t('{where}, so the network is {network} and the broadcast is {broadcast}.', { where, network: mono(fmt(info.network)), broadcast: mono(fmt(info.broadcast)) });
+      if (step.index < 3) line += ` ${t('Octets after the {ordinal} become 0 in the network address and 255 in the broadcast.', { ordinal: ORDINAL[step.index] })}`;
       items.push(line);
     } else if (step.kind === 'hosts') {
       const info = ip.describe(address, prefix);
-      if (prefix === 31) items.push(`A /31 has 2 addresses and both are usable on a point-to-point link: ${mono(fmt(info.first))} and ${mono(fmt(info.last))}.`);
-      else items.push(`Usable hosts = 2<sup>${step.hostBits}</sup> − 2 = ${count(step.usable)}, from ${mono(fmt(info.first))} to ${mono(fmt(info.last))}. The 2 removed are the network and broadcast addresses.`);
+      if (prefix === 31) items.push(t('A /31 has 2 addresses and both are usable on a point-to-point link: {first} and {last}.', { first: mono(fmt(info.first)), last: mono(fmt(info.last)) }));
+      else items.push(t('Usable hosts = 2<sup>{bits}</sup> − 2 = {usable}, from {first} to {last}. The 2 removed are the network and broadcast addresses.', { bits: step.hostBits, usable: count(step.usable), first: mono(fmt(info.first)), last: mono(fmt(info.last)) }));
     }
   }
   if (prefix > 0 && prefix < 32) {
-    items.push(`To check in binary: network = address AND mask, so every host bit becomes 0. The broadcast sets every host bit to 1. Both are in the binary view above.`);
+    items.push(t('To check in binary: network = address AND mask, so every host bit becomes 0. The broadcast sets every host bit to 1. Both are in the binary view above.'));
   }
   return items.map((item) => `<li>${item}</li>`).join('');
 }
@@ -339,22 +359,22 @@ function renderCompare() {
   const value = compareInput.value.trim();
   const { address, prefix } = calc;
   if (!value) {
-    out.innerHTML = `Enter a second address to see whether it's on the same network as ${mono(fmt(address))}.`;
+    out.innerHTML = t("Enter a second address to see whether it's on the same network as {address}.", { address: mono(fmt(address)) });
     return;
   }
   let other;
   try {
     other = ip.parseCidr(value).address;
   } catch (error) {
-    out.innerHTML = `<span class="error">${esc(error.message)}</span>`;
+    out.innerHTML = `<span class="error">${esc(tm(error.message))}</span>`;
     return;
   }
   const mine = ip.network(address, prefix);
   const theirs = ip.network(other, prefix);
   if (mine === theirs) {
-    out.innerHTML = `<span class="verdict same">Same network</span><br>Both are in ${mono(cidr(mine, prefix))}, so they can reach each other directly.`;
+    out.innerHTML = `<span class="verdict same">${esc(t('Same network'))}</span><br>${t('Both are in {network}, so they can reach each other directly.', { network: mono(cidr(mine, prefix)) })}`;
   } else {
-    out.innerHTML = `<span class="verdict different">Different networks</span><br>With a /${prefix} mask, ${mono(fmt(other))} is in ${mono(cidr(theirs, prefix))}. Traffic between them has to go through a router.`;
+    out.innerHTML = `<span class="verdict different">${esc(t('Different networks'))}</span><br>${t('With a /{prefix} mask, {other} is in {network}. Traffic between them has to go through a router.', { prefix, other: mono(fmt(other)), network: mono(cidr(theirs, prefix)) })}`;
   }
 }
 
@@ -385,17 +405,17 @@ function computeSplit() {
   let asked = null;
   if (mode === 'prefix') {
     newPrefix = ip.parsePrefix(raw);
-    if (newPrefix < prefix) throw new ip.InputError(`/${newPrefix} is shorter than the network's /${prefix}. Pick a prefix from /${prefix} to /32.`);
+    if (newPrefix < prefix) throw localized(new ip.InputError(t("/{newPrefix} is shorter than the network's /{prefix}. Pick a prefix from /{prefix} to /32.", { newPrefix, prefix })));
   } else {
-    if (!/^\d+$/.test(raw.replace(/[,\s]/g, ''))) throw new ip.InputError(mode === 'count' ? 'Enter how many subnets you need' : 'Enter how many hosts each subnet needs');
+    if (!/^\d+$/.test(raw.replace(/[,\s]/g, ''))) throw localized(new ip.InputError(mode === 'count' ? t('Enter how many subnets you need') : t('Enter how many hosts each subnet needs')));
     asked = Number(raw.replace(/[,\s]/g, ''));
-    if (asked < 1) throw new ip.InputError('Enter a number of at least 1');
+    if (asked < 1) throw localized(new ip.InputError(t('Enter a number of at least 1')));
     if (mode === 'count') {
       newPrefix = prefix + Math.ceil(Math.log2(asked));
-      if (newPrefix > 32) throw new ip.InputError(`A /${prefix} can be split into at most ${count(ip.size(prefix))} subnets`);
+      if (newPrefix > 32) throw localized(new ip.InputError(t('A /{prefix} can be split into at most {max} subnets', { prefix, max: count(ip.size(prefix)) })));
     } else {
       newPrefix = ip.prefixForHosts(asked);
-      if (newPrefix < prefix) throw new ip.InputError(`A /${prefix} holds ${plural(ip.usableHosts(prefix), 'usable host')}. ${count(asked)} hosts need a /${newPrefix} or larger network.`);
+      if (newPrefix < prefix) throw localized(new ip.InputError(t('A /{prefix} holds {usable}. {asked} hosts need a /{newPrefix} or larger network.', { prefix, usable: plural(ip.usableHosts(prefix), t('usable host'), t('usable hosts')), asked: count(asked), newPrefix })));
     }
   }
   return { address, base, prefix, newPrefix, mode, asked, split: ip.split(base, prefix, newPrefix) };
@@ -403,7 +423,7 @@ function computeSplit() {
 
 function renderSplit() {
   const error = $('#split-error');
-  $('#split-value-label').textContent = { count: 'Subnets', hosts: 'Hosts each', prefix: 'New prefix' }[splitMode()];
+  $('#split-value-label').textContent = { count: t('Subnets'), hosts: t('Hosts each'), prefix: t('New prefix') }[splitMode()];
   save({ splitNetwork: splitNetwork.value, splitMode: splitMode(), splitValue: splitValue.value });
   try {
     splitResult = computeSplit();
@@ -418,25 +438,29 @@ function renderSplit() {
   const { address, base, prefix, newPrefix, mode, asked, split } = splitResult;
   const borrowed = newPrefix - prefix;
   const usable = ip.usableHosts(newPrefix);
+  const usableText = plural(usable, t('usable host'), t('usable hosts'));
   let summary = '';
-  if (address !== base) summary += `${mono(fmt(address))} isn't a network address, so this uses ${mono(cidr(base, prefix))}. `;
+  if (address !== base) summary += `${t("{address} isn't a network address, so this uses {base}.", { address: mono(fmt(address)), base: mono(cidr(base, prefix)) })} `;
   summary += borrowed === 0
-    ? `No bits need to be borrowed: the whole ${mono(cidr(base, prefix))} is one subnet of ${plural(usable, 'usable host')}.`
-    : `Borrowing ${plural(borrowed, 'bit')} from the host part gives ${mono(`/${newPrefix}`)}: <strong>${plural(split.count, 'subnet')}</strong> of ${plural(usable, 'usable host')} each, mask ${mono(fmt(ip.maskOf(newPrefix)))}.`;
-  if (mode === 'count' && asked < split.count) summary += ` You asked for ${count(asked)}, so ${count(split.count - asked)} ${split.count - asked === 1 ? 'is' : 'are'} spare.`;
-  if (mode === 'hosts') summary += ` ${count(asked)} hosts plus the network and broadcast addresses need ${count(asked + 2)} addresses, rounded up to ${count(ip.size(newPrefix))}.`;
-  if (newPrefix >= 31) summary += ` /${newPrefix} subnets have no network or broadcast address.`;
+    ? t('No bits need to be borrowed: the whole {network} is one subnet of {hosts}.', { network: mono(cidr(base, prefix)), hosts: usableText })
+    : t('Borrowing {bits} from the host part gives {prefix}: <strong>{subnets}</strong> of {hosts} each, mask {mask}.', { bits: plural(borrowed, t('bit'), t('bits')), prefix: mono(`/${newPrefix}`), subnets: plural(split.count, t('subnet'), t('subnets')), hosts: usableText, mask: mono(fmt(ip.maskOf(newPrefix))) });
+  if (mode === 'count' && asked < split.count) {
+    const spare = { asked: count(asked), spare: count(split.count - asked) };
+    summary += ` ${split.count - asked === 1 ? t('You asked for {asked}, so {spare} is spare.', spare) : t('You asked for {asked}, so {spare} are spare.', spare)}`;
+  }
+  if (mode === 'hosts') summary += ` ${t('{asked} hosts plus the network and broadcast addresses need {needed} addresses, rounded up to {size}.', { asked: count(asked), needed: count(asked + 2), size: count(ip.size(newPrefix)) })}`;
+  if (newPrefix >= 31) summary += ` ${t('/{newPrefix} subnets have no network or broadcast address.', { newPrefix })}`;
   $('#split-summary').innerHTML = summary;
 
   const shown = Math.min(split.count, SPLIT_LIMIT);
-  $('#split-count').textContent = shown < split.count ? `Showing the first ${count(shown)} of ${count(split.count)} subnets` : plural(split.count, 'subnet');
+  $('#split-count').textContent = shown < split.count ? t('Showing the first {shown} of {total} subnets', { shown: count(shown), total: count(split.count) }) : plural(split.count, t('subnet'), t('subnets'));
   let rows = '';
   for (let i = 0; i < shown; i++) {
     const s = split.at(i);
     const broadcast = newPrefix >= 31 ? '—' : fmt(s.broadcast);
     rows += `<tr><td class="n">${i + 1}</td><td>${cidr(s.network, newPrefix)}</td><td>${fmt(s.first)}</td><td>${fmt(s.last)}</td><td>${broadcast}</td></tr>`;
   }
-  if (shown < split.count) rows += `<tr class="more"><td colspan="5">${count(split.count - shown)} more not shown. Copy table includes up to ${count(COPY_LIMIT)} rows.</td></tr>`;
+  if (shown < split.count) rows += `<tr class="more"><td colspan="5">${t('{rest} more not shown. Copy table includes up to {limit} rows.', { rest: count(split.count - shown), limit: count(COPY_LIMIT) })}</td></tr>`;
   $('#split-rows').innerHTML = rows;
 }
 
@@ -450,7 +474,7 @@ splitModes.forEach((radio) => radio.addEventListener('change', () => {
 $('[data-copy="split"]').addEventListener('click', (event) => {
   if (!splitResult) return;
   const { split, newPrefix } = splitResult;
-  const lines = ['#\tNetwork\tFirst host\tLast host\tBroadcast'];
+  const lines = [['#', t('Network'), t('First host'), t('Last host'), t('Broadcast')].join('\t')];
   for (let i = 0; i < Math.min(split.count, COPY_LIMIT); i++) {
     const s = split.at(i);
     lines.push([i + 1, cidr(s.network, newPrefix), fmt(s.first), fmt(s.last), newPrefix >= 31 ? '' : fmt(s.broadcast)].join('\t'));
@@ -464,10 +488,10 @@ const vlsmNetwork = $('#vlsm-network');
 const vlsm31 = $('#vlsm-31');
 const requestsBody = $('#vlsm-requests');
 const DEFAULT_REQUESTS = [
-  { name: 'Sales', hosts: '58', iface: 'g0/0.10' },
-  { name: 'Office', hosts: '26', iface: 'g0/0.20' },
-  { name: 'Lab', hosts: '12', iface: 'g0/0.30' },
-  { name: 'Link to R2', hosts: '2', iface: 's0/0/0' },
+  { name: t('Sales'), hosts: '58', iface: 'g0/0.10' },
+  { name: t('Office'), hosts: '26', iface: 'g0/0.20' },
+  { name: t('Lab'), hosts: '12', iface: 'g0/0.30' },
+  { name: t('Link to R2'), hosts: '2', iface: 's0/0/0' },
 ];
 let requests = Array.isArray(saved.vlsmRequests) ? saved.vlsmRequests : DEFAULT_REQUESTS.map((r) => ({ ...r }));
 let vlsmResult = null;
@@ -475,10 +499,10 @@ let vlsmResult = null;
 function renderRequests(focusRow = -1) {
   requestsBody.innerHTML = requests.map((request, i) => `
     <tr>
-      <td><input class="input" data-field="name" data-row="${i}" value="${esc(request.name)}" aria-label="Name of subnet ${i + 1}" placeholder="Subnet ${i + 1}" autocomplete="off"></td>
-      <td><input class="input mono" data-field="hosts" data-row="${i}" value="${esc(request.hosts)}" aria-label="Hosts needed in subnet ${i + 1}" inputmode="numeric" autocomplete="off"></td>
-      <td><input class="input mono" data-field="iface" data-row="${i}" value="${esc(request.iface)}" aria-label="Router interface for subnet ${i + 1}" placeholder="g0/0" autocomplete="off" spellcheck="false"></td>
-      <td><button class="button icon remove" type="button" data-remove="${i}" aria-label="Remove subnet ${i + 1}" ${requests.length === 1 ? 'disabled' : ''}>
+      <td><input class="input" data-field="name" data-row="${i}" value="${esc(request.name)}" aria-label="${esc(t('Name of subnet {n}', { n: i + 1 }))}" placeholder="${esc(t('Subnet {n}', { n: i + 1 }))}" autocomplete="off"></td>
+      <td><input class="input mono" data-field="hosts" data-row="${i}" value="${esc(request.hosts)}" aria-label="${esc(t('Hosts needed in subnet {n}', { n: i + 1 }))}" inputmode="numeric" autocomplete="off"></td>
+      <td><input class="input mono" data-field="iface" data-row="${i}" value="${esc(request.iface)}" aria-label="${esc(t('Router interface for subnet {n}', { n: i + 1 }))}" placeholder="g0/0" autocomplete="off" spellcheck="false"></td>
+      <td><button class="button icon remove" type="button" data-remove="${i}" aria-label="${esc(t('Remove subnet {n}', { n: i + 1 }))}" ${requests.length === 1 ? 'disabled' : ''}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></td>
     </tr>`).join('');
   if (focusRow >= 0) $(`[data-row="${focusRow}"][data-field="name"]`, requestsBody)?.focus();
@@ -510,14 +534,16 @@ function computeVlsm() {
   const list = requests.map((request, i) => {
     const raw = String(request.hosts).replace(/[,\s]/g, '');
     if (!/^\d+$/.test(raw) || Number(raw) < 1) {
-      throw new ip.InputError(`Row ${i + 1}${request.name ? ` (${request.name})` : ''}: hosts must be a whole number of at least 1`);
+      throw localized(new ip.InputError(request.name
+        ? t('Row {n} ({name}): hosts must be a whole number of at least 1', { n: i + 1, name: request.name })
+        : t('Row {n}: hosts must be a whole number of at least 1', { n: i + 1 })));
     }
-    return { name: request.name.trim() || `Subnet ${i + 1}`, hosts: Number(raw), iface: request.iface.trim() };
+    return { name: request.name.trim() || t('Subnet {n}', { n: i + 1 }), hosts: Number(raw), iface: request.iface.trim() };
   });
   const result = ip.vlsm(address, prefix, list, { allow31: vlsm31.checked });
   if (!result.ok) {
     const network = cidr(ip.network(address, prefix), prefix);
-    throw new ip.InputError(`These subnets need ${count(result.needed)} addresses but ${network} has ${count(result.available)}. A /${result.suggestion} would fit them.`);
+    throw localized(new ip.InputError(t('These subnets need {needed} addresses but {network} has {available}. A /{suggestion} would fit them.', { needed: count(result.needed), network, available: count(result.available), suggestion: result.suggestion })));
   }
   return { ...result, base: ip.network(address, prefix), prefix, address };
 }
@@ -539,19 +565,19 @@ function renderVlsm() {
   const used = allocations.reduce((sum, a) => sum + a.total, 0);
   const percent = Math.round((used / available) * 1000) / 10;
   let summary = '';
-  if (address !== base) summary += `${mono(fmt(address))} isn't a network address, so this uses ${mono(cidr(base, prefix))}. `;
-  summary += `Uses <strong>${count(used)} of ${count(available)}</strong> addresses (${percent}%).`;
+  if (address !== base) summary += `${t("{address} isn't a network address, so this uses {base}.", { address: mono(fmt(address)), base: mono(cidr(base, prefix)) })} `;
+  summary += t('Uses <strong>{used} of {available}</strong> addresses ({percent}%).', { used: count(used), available: count(available), percent: count(percent) });
   if (free.length) {
-    const shown = free.slice(0, 4).map((b) => mono(cidr(b.network, b.prefix)));
-    summary += ` Still free: ${shown.join(', ')}${free.length > 4 ? ` and ${free.length - 4} more blocks` : ''}.`;
+    const shown = free.slice(0, 4).map((b) => mono(cidr(b.network, b.prefix))).join(', ');
+    summary += ` ${free.length > 4 ? t('Still free: {blocks} and {n} more blocks.', { blocks: shown, n: free.length - 4 }) : t('Still free: {blocks}.', { blocks: shown })}`;
   } else {
-    summary += ' No space left.';
+    summary += ` ${t('No space left.')}`;
   }
   $('#vlsm-summary').innerHTML = summary;
 
   const segments = [
     ...allocations.map((a) => ({ start: a.network, size: a.total, label: a.name, title: `${a.name}: ${cidr(a.network, a.prefix)}`, used: true })),
-    ...free.map((b) => ({ start: b.network, size: ip.size(b.prefix), label: 'free', title: `Free: ${cidr(b.network, b.prefix)}`, used: false })),
+    ...free.map((b) => ({ start: b.network, size: ip.size(b.prefix), label: t('free'), title: t('Free: {network}', { network: cidr(b.network, b.prefix) }), used: false })),
   ].sort((a, b) => a.start - b.start);
   $('#vlsm-bar').innerHTML = segments.map((s) => {
     const share = s.size / available;
@@ -577,7 +603,7 @@ function renderVlsm() {
 
 $('[data-copy="vlsm"]').addEventListener('click', (event) => {
   if (!vlsmResult) return;
-  const lines = ['Name\tHosts needed\tUsable\tNetwork\tMask\tGateway\tLast host\tBroadcast'];
+  const lines = [[t('Name'), t('Hosts needed'), t('Usable'), t('Network'), t('Mask'), t('Gateway'), t('Last host'), t('Broadcast')].join('\t')];
   for (const a of vlsmResult.allocations) {
     lines.push([a.name, a.hosts, a.usable, cidr(a.network, a.prefix), fmt(a.mask), fmt(a.first), fmt(a.last), a.prefix >= 31 ? '' : fmt(a.broadcast)].join('\t'));
   }
@@ -608,7 +634,7 @@ function renderSummary() {
         const { address, prefix } = ip.parseCidr(line, { requirePrefix: true });
         networks.push({ network: address, prefix });
       } catch (err) {
-        throw new ip.InputError(`Line ${i + 1}: ${err.message}`);
+        throw localized(new ip.InputError(t('Line {n}: {message}', { n: i + 1, message: tm(err.message) })));
       }
     });
   } catch (err) {
@@ -618,27 +644,27 @@ function renderSummary() {
   }
   showError(error, null);
   if (!networks.length) {
-    out.innerHTML = '<p>Add two or more networks, such as 10.1.0.0/24 and 10.1.1.0/24.</p>';
+    out.innerHTML = `<p>${esc(t('Add two or more networks, such as 10.1.0.0/24 and 10.1.1.0/24.'))}</p>`;
     return;
   }
   const result = ip.summarize(networks);
   const { route } = result;
   const listed = networks.reduce((sum, n) => sum + ip.size(n.prefix), 0);
   let html = `<div class="route">
-      <p class="route-label">Summary route</p>
+      <p class="route-label">${esc(t('Summary route'))}</p>
       <p class="route-value">${fmt(route.network)}<span class="pfx">/${route.prefix}</span></p>
-      <p class="route-mask">mask ${fmt(ip.maskOf(route.prefix))}, wildcard ${fmt(ip.wildcardOf(route.prefix))}</p>
+      <p class="route-mask">${t('mask {mask}, wildcard {wildcard}', { mask: fmt(ip.maskOf(route.prefix)), wildcard: fmt(ip.wildcardOf(route.prefix)) })}</p>
     </div>`;
   if (result.extra === 0) {
-    html += `<p>It covers exactly the ${count(result.covered)} addresses in your list, nothing more.</p>`;
+    html += `<p>${t('It covers exactly the {n} addresses in your list, nothing more.', { n: count(result.covered) })}</p>`;
   } else {
-    html += `<div><p>It covers ${count(ip.size(route.prefix))} addresses, and ${count(result.extra)} of them are not in your list. A router advertising this summary would also attract traffic for:</p>
+    html += `<div><p>${t('It covers {total} addresses, and {extra} of them are not in your list. A router advertising this summary would also attract traffic for:', { total: count(ip.size(route.prefix)), extra: count(result.extra) })}</p>
       <ul class="block-list gaps">${result.gaps.map((b) => `<li>${cidr(b.network, b.prefix)}</li>`).join('')}</ul></div>`;
-    html += `<div><p>To advertise only your networks, the shortest exact list is:</p>
+    html += `<div><p>${t('To advertise only your networks, the shortest exact list is:')}</p>
       <ul class="block-list">${result.exact.map((b) => `<li>${cidr(b.network, b.prefix)}</li>`).join('')}</ul></div>`;
   }
-  if (listed > result.covered) html += '<p>Some of the networks overlap. Overlapping space is counted once.</p>';
-  html += `<p>Static route on the neighbouring router: ${mono(`ip route ${fmt(route.network)} ${fmt(ip.maskOf(route.prefix))} <next hop>`)}</p>`;
+  if (listed > result.covered) html += `<p>${t('Some of the networks overlap. Overlapping space is counted once.')}</p>`;
+  html += `<p>${t('Static route on the neighbouring router: {route}', { route: mono(`ip route ${fmt(route.network)} ${fmt(ip.maskOf(route.prefix))} <next hop>`) })}</p>`;
   out.innerHTML = html;
 }
 
@@ -686,16 +712,16 @@ function makeV6Exercise(kind) {
     return {
       kind,
       address,
-      question: `Write this address in its shortest form <span class="mono">${v6.expand(address)}</span>`,
-      fields: [{ id: 'short', label: 'Shortest form', answer: v6.compress(address), type: 'v6short' }],
+      question: t('Write this address in its shortest form {address}', { address: `<span class="mono">${v6.expand(address)}</span>` }),
+      fields: [{ id: 'short', label: t('Shortest form'), answer: v6.compress(address), type: 'v6short' }],
     };
   }
   if (kind === 'v6expand') {
     return {
       kind,
       address,
-      question: `Write this address in full, all 32 hex digits <span class="mono">${v6.compress(address)}</span>`,
-      fields: [{ id: 'full', label: 'Full form', answer: v6.expand(address), type: 'v6full' }],
+      question: t('Write this address in full, all 32 hex digits {address}', { address: `<span class="mono">${v6.compress(address)}</span>` }),
+      fields: [{ id: 'full', label: t('Full form'), answer: v6.expand(address), type: 'v6full' }],
     };
   }
   const prefix = pick([48, 56, 64, 64, 60, 52, 62]);
@@ -704,10 +730,10 @@ function makeV6Exercise(kind) {
     kind,
     address,
     prefix,
-    question: `Find the network prefix and the last address for <span class="mono">${v6.compress(address)}/${prefix}</span>`,
+    question: t('Find the network prefix and the last address for {address}', { address: `<span class="mono">${v6.compress(address)}/${prefix}</span>` }),
     fields: [
-      { id: 'network', label: 'Network prefix', answer: `${v6.compress(info.network)}/${prefix}`, type: 'v6addr' },
-      { id: 'last', label: 'Last address', answer: v6.compress(info.last), type: 'v6addr' },
+      { id: 'network', label: t('Network prefix'), answer: `${v6.compress(info.network)}/${prefix}`, type: 'v6addr' },
+      { id: 'last', label: t('Last address'), answer: v6.compress(info.last), type: 'v6addr' },
     ],
   };
 }
@@ -730,13 +756,13 @@ function makeExercise() {
       kind,
       address,
       prefix,
-      question: `Find the network, broadcast and host range for <span class="mono">${fmt(address)}/${prefix}</span>`,
+      question: t('Find the network, broadcast and host range for {address}', { address: `<span class="mono">${fmt(address)}/${prefix}</span>` }),
       fields: [
-        { id: 'network', label: 'Network address', answer: fmt(info.network), type: 'address' },
-        { id: 'broadcast', label: 'Broadcast address', answer: fmt(info.broadcast), type: 'address' },
-        { id: 'first', label: 'First host', answer: fmt(info.first), type: 'address' },
-        { id: 'last', label: 'Last host', answer: fmt(info.last), type: 'address' },
-        { id: 'usable', label: 'Usable hosts', answer: String(info.usable), type: 'number' },
+        { id: 'network', label: t('Network address'), answer: fmt(info.network), type: 'address' },
+        { id: 'broadcast', label: t('Broadcast address'), answer: fmt(info.broadcast), type: 'address' },
+        { id: 'first', label: t('First host'), answer: fmt(info.first), type: 'address' },
+        { id: 'last', label: t('Last host'), answer: fmt(info.last), type: 'address' },
+        { id: 'usable', label: t('Usable hosts'), answer: String(info.usable), type: 'number' },
       ],
     };
   }
@@ -748,17 +774,17 @@ function makeExercise() {
     kind,
     hosts,
     prefix,
-    question: `A LAN needs <strong>${count(hosts)}</strong> hosts. What is the smallest subnet that fits?`,
+    question: t('A LAN needs <strong>{hosts}</strong> hosts. What is the smallest subnet that fits?', { hosts: count(hosts) }),
     fields: [
-      { id: 'prefix', label: 'Prefix', answer: `/${prefix}`, type: 'prefix', placeholder: '/24' },
-      { id: 'mask', label: 'Subnet mask', answer: fmt(ip.maskOf(prefix)), type: 'mask' },
-      { id: 'usable', label: 'Usable hosts', answer: String(upper), type: 'number' },
+      { id: 'prefix', label: t('Prefix'), answer: `/${prefix}`, type: 'prefix', placeholder: '/24' },
+      { id: 'mask', label: t('Subnet mask'), answer: fmt(ip.maskOf(prefix)), type: 'mask' },
+      { id: 'usable', label: t('Usable hosts'), answer: String(upper), type: 'number' },
     ],
   };
 }
 
 function renderScore() {
-  $('#practice-score').textContent = score.total ? `${count(score.right)} of ${count(score.total)} exercises fully correct this session` : '';
+  $('#practice-score').textContent = score.total ? t('{right} of {total} exercises fully correct this session', { right: count(score.right), total: count(score.total) }) : '';
 }
 
 function newExercise({ focus = false } = {}) {
@@ -767,11 +793,11 @@ function newExercise({ focus = false } = {}) {
   $('#practice-question').innerHTML = exercise.question;
   $('#practice-answers').innerHTML = exercise.fields.map((field) => `
     <div class="field" data-id="${field.id}">
-      <label for="answer-${field.id}">${field.label}</label>
+      <label for="answer-${field.id}">${esc(field.label)}</label>
       <input class="input mono" id="answer-${field.id}" autocomplete="off" spellcheck="false" ${field.placeholder ? `placeholder="${field.placeholder}"` : ''} inputmode="${field.type === 'address' || field.type === 'number' ? 'decimal' : 'text'}">
       <p class="verdict-line"></p>
     </div>`).join('');
-  $('#practice-check').textContent = 'Check answers';
+  $('#practice-check').textContent = t('Check answers');
   $('#practice-steps').hidden = true;
   $('#practice-answers').classList.toggle('wide-answers', exercise.kind.startsWith('v6'));
   if (focus) $('#practice-answers input').focus();
@@ -787,12 +813,12 @@ function checkField(field, value) {
     if (field.type === 'v6short') {
       if (text.toLowerCase() === field.answer) return { right: true };
       const same = v6.parseAddress(text) === v6.parseAddress(field.answer);
-      return { right: false, note: same ? 'Same address, but not the shortest form.' : '' };
+      return { right: false, note: same ? t('Same address, but not the shortest form.') : '' };
     }
     if (field.type === 'v6full') {
       if (text.toLowerCase() === field.answer) return { right: true };
       const same = v6.parseAddress(text) === v6.parseAddress(field.answer);
-      return { right: false, note: same ? 'Same address, but every group needs all 4 digits.' : '' };
+      return { right: false, note: same ? t('Same address, but every group needs all 4 digits.') : '' };
     }
     if (field.type === 'v6addr') {
       const [answer, answerPrefix] = field.answer.split('/');
@@ -817,13 +843,13 @@ function v6CompressSteps(address) {
     if (j - i > bestLength) { bestStart = i; bestLength = j - i; }
     i = j;
   }
-  const items = [`Drop the leading zeros in each group: ${mono(groups.join(':'))}.`];
+  const items = [t('Drop the leading zeros in each group: {groups}.', { groups: mono(groups.join(':')) })];
   if (bestLength >= 2) {
-    items.push(`The longest run of zero groups is groups ${bestStart + 1} to ${bestStart + bestLength}. Replace it with ${mono('::')}, which may appear only once.`);
+    items.push(t('The longest run of zero groups is groups {from} to {to}. Replace it with {colons}, which may appear only once.', { from: bestStart + 1, to: bestStart + bestLength, colons: mono('::') }));
   } else {
-    items.push(`There is no run of two or more zero groups, so ${mono('::')} isn't used. A single zero group stays as ${mono('0')}.`);
+    items.push(t("There is no run of two or more zero groups, so {colons} isn't used. A single zero group stays as {zero}.", { colons: mono('::'), zero: mono('0') }));
   }
-  items.push(`Result: ${mono(v6.compress(address))}. Hex digits are written in lowercase (RFC 5952).`);
+  items.push(t('Result: {result}. Hex digits are written in lowercase (RFC 5952).', { result: mono(v6.compress(address)) }));
   return items.map((item) => `<li>${item}</li>`).join('');
 }
 
@@ -831,8 +857,13 @@ function v6ExpandSteps(address) {
   const short = v6.compress(address);
   const written = short === '::' ? 0 : short.split('::').join(':').split(':').filter(Boolean).length;
   const items = [];
-  if (short.includes('::')) items.push(`${mono(short)} shows ${written} group${written === 1 ? '' : 's'}, so ${mono('::')} stands for 8 − ${written} = ${8 - written} groups of zeros.`);
-  items.push(`Pad every group to 4 hex digits with leading zeros: ${mono(v6.expand(address))}.`);
+  if (short.includes('::')) {
+    const vars = { short: mono(short), written, colons: mono('::'), rest: 8 - written };
+    items.push(written === 1
+      ? t('{short} shows {written} group, so {colons} stands for 8 − {written} = {rest} groups of zeros.', vars)
+      : t('{short} shows {written} groups, so {colons} stands for 8 − {written} = {rest} groups of zeros.', vars));
+  }
+  items.push(t('Pad every group to 4 hex digits with leading zeros: {full}.', { full: mono(v6.expand(address)) }));
   return items.map((item) => `<li>${item}</li>`).join('');
 }
 
@@ -840,10 +871,10 @@ function hostsStepsHtml(hosts, prefix) {
   const needed = hosts + 2;
   const bits = 32 - prefix;
   return [
-    `${count(hosts)} hosts plus the network and broadcast addresses need ${count(needed)} addresses.`,
-    `The smallest power of two that holds ${count(needed)} is 2<sup>${bits}</sup> = ${count(2 ** bits)}, so the subnet needs ${bits} host bits.`,
-    `32 − ${bits} = ${prefix}, so the prefix is ${mono(`/${prefix}`)} and the mask is ${mono(fmt(ip.maskOf(prefix)))}.`,
-    `Usable hosts = 2<sup>${bits}</sup> − 2 = ${count(ip.usableHosts(prefix))}.${prefix < 30 ? ` One bit fewer, a /${prefix + 1}, would only hold ${count(ip.usableHosts(prefix + 1))}.` : ''}`,
+    t('{hosts} hosts plus the network and broadcast addresses need {needed} addresses.', { hosts: count(hosts), needed: count(needed) }),
+    t('The smallest power of two that holds {needed} is 2<sup>{bits}</sup> = {value}, so the subnet needs {bits} host bits.', { needed: count(needed), bits, value: count(2 ** bits) }),
+    t('32 − {bits} = {prefix}, so the prefix is {prefixText} and the mask is {mask}.', { bits, prefix, prefixText: mono(`/${prefix}`), mask: mono(fmt(ip.maskOf(prefix))) }),
+    `${t('Usable hosts = 2<sup>{bits}</sup> − 2 = {usable}.', { bits, usable: count(ip.usableHosts(prefix)) })}${prefix < 30 ? ` ${t('One bit fewer, a /{prefix}, would only hold {hosts}.', { prefix: prefix + 1, hosts: count(ip.usableHosts(prefix + 1)) })}` : ''}`,
   ].map((item) => `<li>${item}</li>`).join('');
 }
 
@@ -859,7 +890,7 @@ practiceForm.addEventListener('submit', (event) => {
     const { right, note } = checkField(field, $('input', wrap).value);
     allRight &&= right;
     wrap.dataset.state = right ? 'right' : 'wrong';
-    $('.verdict-line', wrap).innerHTML = right ? 'Correct' : `${note ? `${esc(note)} ` : ''}Answer: ${mono(field.answer)}`;
+    $('.verdict-line', wrap).innerHTML = right ? esc(t('Correct')) : `${note ? `${esc(note)} ` : ''}${t('Answer: {answer}', { answer: mono(field.answer) })}`;
   }
   exercise.checked = true;
   score.total += 1;
@@ -876,7 +907,7 @@ practiceForm.addEventListener('submit', (event) => {
   };
   $('ol', steps).innerHTML = stepBuilders[exercise.kind]();
   steps.hidden = false;
-  $('#practice-check').textContent = 'Next exercise';
+  $('#practice-check').textContent = t('Next exercise');
 });
 $('#practice-next').addEventListener('click', () => newExercise({ focus: true }));
 function syncPracticeLevel() {
@@ -888,14 +919,14 @@ practiceLevel.addEventListener('change', () => { save({ practiceLevel: practiceL
 /* Prefix table */
 
 const PREFIX_NOTES = {
-  0: 'Default route',
-  8: 'Class A default',
-  12: 'Size of 172.16.0.0/12',
-  16: 'Class B default',
-  24: 'Class C default',
-  30: 'Classic point-to-point link',
-  31: 'Point-to-point link, RFC 3021',
-  32: 'Single host',
+  0: t('Default route'),
+  8: t('Class A default'),
+  12: t('Size of 172.16.0.0/12'),
+  16: t('Class B default'),
+  24: t('Class C default'),
+  30: t('Classic point-to-point link'),
+  31: t('Point-to-point link, RFC 3021'),
+  32: t('Single host'),
 };
 
 function renderPrefixes() {
@@ -904,12 +935,12 @@ function renderPrefixes() {
     let html = '';
     for (let p = 0; p <= 32; p++) {
       html += `<tr data-prefix="${p}">
-        <td><button type="button" data-prefix="${p}" aria-label="Open /${p} in Calculate">/${p}</button></td>
+        <td><button type="button" data-prefix="${p}" aria-label="${esc(t('Open /{prefix} in Calculate', { prefix: p }))}">/${p}</button></td>
         <td>${fmt(ip.maskOf(p))}</td>
         <td>${fmt(ip.wildcardOf(p))}</td>
         <td class="n">${count(ip.size(p))}</td>
         <td class="n">${count(ip.usableHosts(p))}</td>
-        <td class="note-cell">${PREFIX_NOTES[p] || ''}</td>
+        <td class="note-cell">${esc(PREFIX_NOTES[p] || '')}</td>
       </tr>`;
     }
     body.innerHTML = html;

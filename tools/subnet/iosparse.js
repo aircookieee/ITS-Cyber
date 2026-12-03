@@ -2,6 +2,7 @@
 // Packet Tracer device can be edited in the builder.
 import * as ip from './ipv4.js';
 import { blankDevice, BLANK_ROW, shortInterface, compactPorts, aclKind } from './iosgen.js';
+import { matchesMd5 } from './md5crypt.js';
 
 // Cisco type 7 "encryption" is a fixed XOR, so it can be read back.
 const XLAT = 'dsfd;kfoA,.iyewrkldJKDHSUBsgvca69834ncxv9873254k;fg87';
@@ -22,6 +23,19 @@ const IGNORED = [
   /^logging (console|buffered|monitor)/, /^no logging/, /^ip ssh (time-out|authentication-retries)/, /^no ip routing/,
   /^\S+[#>]/, /^interface Vlan1$/, /^clock /, /^memory-size/, /^redundancy/, /^ip subnet-zero/,
   /^no ip dhcp snooping information option/, /^vtp version/, /^ntp update-calendar/,
+  /^no ip cef/, /^line aux /, /^ptp /, /^spanning-tree mode pvst$/,
+];
+// Interface lines the reader uses, or defaults that need nothing. Anything
+// else under an interface is listed as left out.
+const KNOWN_IN_INTERFACE = [
+  /^(no )?shutdown$/, /^no ip address$/, /^ip address /, /^description /,
+  /^(duplex|speed|mdix|negotiation|media-type|load-interval) /, /^no (cdp enable|mop enabled|keepalive|ip (redirects|unreachables|proxy-arp|route-cache))/,
+  /^switchport\b/, /^no switchport$/, /^channel-group /, /^channel-protocol /, /^spanning-tree (portfast|bpduguard enable)/,
+  /^ip nat (inside|outside)$/, /^ip helper-address /, /^ip access-group /,
+  /^ipv6 address /i, /^ipv6 enable$/, /^ipv6 dhcp server /, /^ipv6 nd (managed|other)-config-flag$/,
+  /^ipv6 ospf \d+ area /, /^ip ospf (\d+ area |network point-to-point$|priority )/, /^standby /,
+  /^encapsulation dot1q /i, /^ip dhcp snooping (trust|limit rate)/, /^ip arp inspection trust/,
+  /^clock rate \d+$/, /^tunnel (source \S+|destination \S+|mode (ipv6ip|gre ip))$/, /^ipv6 rip \S+ enable$/,
 ];
 const LOG_LEVELS = ['emergencies', 'alerts', 'critical', 'errors', 'warnings', 'notifications', 'informational', 'debugging'];
 
@@ -53,11 +67,22 @@ function blocks(text) {
 
 const maskPrefix = (mask) => ip.prefixOfMask(ip.parseAddress(mask));
 
-function readPassword(tokens, label, notes) {
+function readPassword(tokens, label, notes, { guesses = [], keepHash = false } = {}) {
   // tokens after "password" or "secret": ["7", "0822455D0A16"] or ["cisco"] or ["5", "$1$..."]
   if (tokens.length >= 2 && tokens[0] === '7') {
     const plain = decodeType7(tokens[1]);
     if (plain !== null) return plain;
+  }
+  // A type 5 (MD5) hash can't be reversed, but the usual lab passwords can be tried.
+  if (tokens.length >= 2 && tokens[0] === '5' && /^\$1\$/.test(tokens[1])) {
+    const found = guesses.find((guess) => matchesMd5(tokens[1], guess));
+    if (found !== undefined) return found;
+    if (keepHash) {
+      notes.push(guesses.length
+        ? `${label} is stored as a hash of a password other than ${guesses.join(' or ')}, so it was kept as that hash.`
+        : `${label} is stored as a hash, so it was kept as that hash.`);
+      return `5 ${tokens[1]}`;
+    }
   }
   if (tokens.length >= 2 && /^(5|8|9)$/.test(tokens[0])) {
     notes.push(`${label} is stored as a one-way hash, so it can't be read back. Enter it again.`);
@@ -66,9 +91,19 @@ function readPassword(tokens, label, notes) {
   return tokens.join(' ');
 }
 
-export function parseRunningConfig(text) {
+/**
+ * Reads a running-config into a lab device. `type` ('router', 'switch' or
+ * 'l3switch') skips guessing the device type, when the caller knows it.
+ * `passwords` are tried against type 5 (MD5) hashes to read them back.
+ */
+export function parseRunningConfig(text, { type: knownType, passwords = ['cisco', 'class'] } = {}) {
   const all = blocks(text);
   const notes = [];
+  // Type 5 hashes are checked against these; an enable or user secret that
+  // matches none is kept as the hash, so the config still rebuilds the same.
+  const guesses = passwords.filter(Boolean);
+  const secret = { guesses, keepHash: true };
+  const password = { guesses };
   if (!all.length) throw new Error('Paste the output of show running-config');
   const heads = all.map((b) => b.head);
   const ifaceBlocks = all.filter((b) => /^interface /.test(b.head));
@@ -80,6 +115,7 @@ export function parseRunningConfig(text) {
   let type = 'router';
   if (heads.includes('ip routing')) type = 'l3switch';
   else if (hasSwitchport || switchNames || heads.some((h) => /^ip default-gateway/.test(h))) type = 'switch';
+  if (['router', 'switch', 'l3switch'].includes(knownType)) type = knownType;
   const device = blankDevice(type, '');
   Object.assign(device, {
     enableSecret: '', consolePassword: '', vtyPassword: '', banner: '', encrypt: false, noLookup: false,
@@ -98,6 +134,8 @@ export function parseRunningConfig(text) {
   const routing = { ospfNets: [], eigrpNets: [], ripNets: [] };
   let natAcl = null;
   const unknown = new Set();
+  const users = [];
+  const ripngOn = new Set();
   const portFlags = new Map();
   const flag = (full, key, value = true) => { const f = portFlags.get(full) || {}; f[key] = value; portFlags.set(full, f); };
   const stpPriorities = [];
@@ -110,14 +148,21 @@ export function parseRunningConfig(text) {
     if (t[0] === 'hostname') device.hostname = t[1] || '';
     else if (head === 'no ip domain-lookup' || head === 'no ip domain lookup') device.noLookup = true;
     else if (head === 'service password-encryption') device.encrypt = true;
-    else if (/^enable secret/.test(head)) device.enableSecret = readPassword(t.slice(2), 'The enable secret', notes);
-    else if (/^enable password/.test(head) && !device.enableSecret) device.enableSecret = readPassword(t.slice(2), 'The enable password', notes);
+    else if (/^enable secret/.test(head)) device.enableSecret = readPassword(t.slice(2), 'The enable secret', notes, secret);
+    else if (/^enable password/.test(head) && !device.enableSecret) device.enableSecret = readPassword(t.slice(2), 'The enable password', notes, password);
     else if (head.startsWith('banner motd')) device.banner = block.body;
     else if (/^ip domain[- ]name /.test(head)) device.domain = t[2];
     else if (t[0] === 'username') {
-      device.sshUser = t[1];
       const at = t.findIndex((x) => x === 'secret' || x === 'password');
-      if (at > 0) device.sshSecret = readPassword(t.slice(at + 1), `${t[1]}'s secret`, notes);
+      const privilege = t.includes('privilege') ? t[t.indexOf('privilege') + 1] : '';
+      users.push({
+        name: t[1],
+        privilege: privilege === '1' ? '' : privilege,
+        secret: at > 0 ? readPassword(t.slice(at + 1), `${t[1]}'s secret`, notes, t[at] === 'secret' ? secret : password) : '',
+      });
+    } else if (t[0] === 'ipv6' && t[1] === 'router' && t[2] === 'rip') {
+      device.ripng = true;
+      device.ripngName = t[3] || 'RIPNG';
     } else if (/^crypto key/.test(head) || /^ip ssh version/.test(head)) { /* implied by SSH */ }
     else if (/^security passwords min-length \d+/.test(head)) device.minLength = t[3];
     else if (/^login block-for /.test(head)) device.loginBlock = true;
@@ -139,13 +184,13 @@ export function parseRunningConfig(text) {
     else if (/^ip arp inspection vlan /.test(head)) { device.dai = true; if (!device.snoopVlans) device.snoopVlans = t[4]; }
     else if (/^line con/.test(head)) {
       for (const c of children) {
-        if (c.startsWith('password ')) device.consolePassword = readPassword(c.split(/\s+/).slice(1), 'The console password', notes);
+        if (c.startsWith('password ')) device.consolePassword = readPassword(c.split(/\s+/).slice(1), 'The console password', notes, password);
         readLineExtras(c);
       }
     } else if (/^line vty/.test(head)) {
       for (const c of children) {
         readLineExtras(c);
-        if (c.startsWith('password ')) device.vtyPassword = readPassword(c.split(/\s+/).slice(1), 'The VTY password', notes);
+        if (c.startsWith('password ')) device.vtyPassword = readPassword(c.split(/\s+/).slice(1), 'The VTY password', notes, password);
         if (/^transport input ssh/.test(c)) device.ssh = true;
         const cls = c.match(/^access-class (\S+) in/);
         if (cls) aclApply.push({ name: cls[1], target: 'vty' });
@@ -263,6 +308,12 @@ export function parseRunningConfig(text) {
     const has = (re) => children.some((c) => re.test(c));
     const get = (re) => children.map((c) => c.match(re)).find(Boolean);
     const shutdown = children.includes('shutdown');
+    const tunnel = /^Tunnel\d+$/.test(full);
+    for (const c of children) {
+      // Packet Tracer lists the default 1476-byte MTU on every tunnel.
+      if (tunnel && c === 'mtu 1476') continue;
+      if (!KNOWN_IN_INTERFACE.some((re) => re.test(c))) unknown.add(`${shortInterface(full)}: ${c.length > 50 ? `${c.slice(0, 47)}…` : c}`);
+    }
     if (/^Port-channel\d+$/.test(full)) {
       const id = full.slice('Port-channel'.length);
       const ch = channels.get(id) || { ...BLANK_ROW.channels, id, ports: [] };
@@ -320,8 +371,21 @@ export function parseRunningConfig(text) {
     const v6s = children.map((c) => c.match(/^ipv6 address (\S+?)(?:\s+(eui-64|link-local))?$/i)).filter(Boolean);
     const desc = get(/^description (.+)$/)?.[1] || '';
     const sub = /\.\d+$/.test(full);
-    if (!v4 && !v4dhcp && !v6s.length && !desc && !sub) return;
+    if (!v4 && !v4dhcp && !v6s.length && !desc && !sub && !tunnel) return;
     const row = { ...BLANK_ROW.interfaces, name: shortInterface(full), desc };
+    const clock = get(/^clock rate (\d+)$/);
+    if (clock) row.clock = clock[1];
+    if (tunnel) {
+      row.tunSrc = shortInterface(get(/^tunnel source (\S+)$/)?.[1] || '');
+      row.tunDst = get(/^tunnel destination (\S+)$/)?.[1] || '';
+      row.tunMode = has(/^tunnel mode ipv6ip$/) ? 'ipv6ip' : 'gre';
+    }
+    const ripng = get(/^ipv6 rip (\S+) enable$/);
+    if (ripng) {
+      device.ripng = true;
+      device.ripngName = ripng[1];
+      ripngOn.add(row.name);
+    }
     if (v4) row.v4 = `${v4[1]}/${maskPrefix(v4[2])}`;
     if (v4dhcp) row.v4 = 'dhcp';
     for (const m of v6s) {
@@ -466,7 +530,23 @@ export function parseRunningConfig(text) {
       if (!routing.ripNets.includes(ip.network(row.address, cls))) leftOut.add(row.r.name);
     }
   }
+  // RIPng is enabled per interface: an IPv6-only interface without it was left out.
+  if (device.ripng) {
+    const v4Protocol = device.ospf || device.eigrp || device.rip;
+    for (const row of device.interfaces) {
+      if ((row.v6 || row.ll) && !ripngOn.has(row.name) && !(row.v4 && v4Protocol && !leftOut.has(row.name))) leftOut.add(row.name);
+    }
+  }
   device.exclude = [...leftOut].join(', ');
+
+  // With SSH on, the first plain user is the SSH login; the rest are extra accounts.
+  const sshIndex = device.ssh ? users.findIndex((u) => !u.privilege) : -1;
+  if (sshIndex >= 0) {
+    device.sshUser = users[sshIndex].name;
+    device.sshSecret = users[sshIndex].secret;
+    users.splice(sshIndex, 1);
+  }
+  device.users = users;
 
   // ACLs: drop the one NAT generated from the inside networks, keep the rest.
   const insideNets = v4Rows.filter((row) => row.r.nat === 'inside').map((row) => `${ip.format(ip.network(row.address, row.prefix))} ${ip.format(ip.wildcardOf(row.prefix))}`);

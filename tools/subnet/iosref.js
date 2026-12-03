@@ -1,27 +1,28 @@
 // Searchable IOS command reference.
 import { $, esc } from './ui.js';
+import { t, lang } from './i18n.js';
 
 export const MODES = {
-  user: { prompt: 'R1>', name: 'User EXEC' },
-  exec: { prompt: 'R1#', name: 'Privileged EXEC' },
-  config: { prompt: 'R1(config)#', name: 'Global configuration' },
-  if: { prompt: 'R1(config-if)#', name: 'Interface' },
-  range: { prompt: 'S1(config-if-range)#', name: 'Interface range' },
-  subif: { prompt: 'R1(config-subif)#', name: 'Subinterface' },
-  line: { prompt: 'R1(config-line)#', name: 'Line' },
-  vlan: { prompt: 'S1(config-vlan)#', name: 'VLAN' },
-  router: { prompt: 'R1(config-router)#', name: 'Routing protocol' },
-  rtr6: { prompt: 'R1(config-rtr)#', name: 'OSPFv3' },
-  dhcp: { prompt: 'R1(dhcp-config)#', name: 'DHCP pool' },
-  dhcp6: { prompt: 'R1(config-dhcpv6)#', name: 'DHCPv6 pool' },
-  nacl: { prompt: 'R1(config-ext-nacl)#', name: 'Named ACL' },
+  user: { prompt: 'R1>', name: t('User EXEC') },
+  exec: { prompt: 'R1#', name: t('Privileged EXEC') },
+  config: { prompt: 'R1(config)#', name: t('Global configuration') },
+  if: { prompt: 'R1(config-if)#', name: t('Interface') },
+  range: { prompt: 'S1(config-if-range)#', name: t('Interface range') },
+  subif: { prompt: 'R1(config-subif)#', name: t('Subinterface') },
+  line: { prompt: 'R1(config-line)#', name: t('Line') },
+  vlan: { prompt: 'S1(config-vlan)#', name: t('VLAN') },
+  router: { prompt: 'R1(config-router)#', name: t('Routing protocol') },
+  rtr6: { prompt: 'R1(config-rtr)#', name: t('OSPFv3') },
+  dhcp: { prompt: 'R1(dhcp-config)#', name: t('DHCP pool') },
+  dhcp6: { prompt: 'R1(config-dhcpv6)#', name: t('DHCPv6 pool') },
+  nacl: { prompt: 'R1(config-ext-nacl)#', name: t('Named ACL') },
 };
 
 export const TOPICS = [
   'Moving around', 'Basics and security', 'Interfaces', 'VLANs and trunks', 'EtherChannel', 'Static routing',
   'OSPF', 'EIGRP and RIP', 'DHCP', 'IPv6', 'NAT', 'Access lists', 'Layer 3 switching', 'Checking and troubleshooting',
   'Spanning tree', 'Switch security', 'HSRP', 'Network services',
-];
+].map((name) => t(name));
 
 // [mode, topic index, command, what it does]
 const C = [
@@ -54,6 +55,7 @@ const C = [
   ['line', 1, 'logging synchronous', 'Stop log messages breaking up what you are typing.'],
   ['config', 1, 'ip domain-name <domain>', 'Domain name, needed to generate SSH keys.'],
   ['config', 1, 'username <user> secret <password>', 'Create a local user for login local.'],
+  ['config', 1, 'username <user> privilege <0-15> secret <password>', 'A local user at a privilege level. 15 lands at the # prompt, 1 (the default) at >.'],
   ['config', 1, 'crypto key generate rsa general-keys modulus 1024', 'Create the RSA keys that enable SSH. Needs a hostname and domain name.'],
   ['config', 1, 'ip ssh version 2', 'Allow only SSH version 2.'],
   ['config', 1, 'security passwords min-length <n>', 'Refuse passwords shorter than n characters.'],
@@ -167,6 +169,16 @@ const C = [
   ['exec', 9, 'show ipv6 route', 'IPv6 routing table.'],
   ['exec', 9, 'show ipv6 neighbors', 'IPv6 neighbor cache, the IPv6 version of the ARP table.'],
   ['exec', 9, 'show ipv6 dhcp pool', 'DHCPv6 pools and their settings.'],
+  ['config', 9, 'ipv6 router rip <name>', 'Start a RIPng process. The name only matters on this router.'],
+  ['if', 9, 'ipv6 rip <name> enable', 'Run RIPng on this interface. Like OSPFv3, RIPng has no network statements.'],
+  ['exec', 9, 'show ipv6 rip', 'RIPng processes, their port (521) and update timers.'],
+  ['exec', 9, 'show ipv6 route rip', 'Only the IPv6 routes learned through RIPng (R).'],
+  ['exec', 9, 'show ipv6 protocols', 'IPv6 routing protocols and the interfaces each one runs on.'],
+  ['config', 9, 'interface tunnel <number>', 'Create a tunnel interface: a virtual point-to-point link across another network.'],
+  ['if', 9, 'tunnel source <interface>', 'Where the tunnel starts: the interface (or address) facing the far router.'],
+  ['if', 9, 'tunnel destination <address>', 'The far router\'s IPv4 address that the tunnel runs to.'],
+  ['if', 9, 'tunnel mode ipv6ip', 'Carry IPv6 inside IPv4 (6in4). Without it the tunnel is GRE, which carries IPv4 and IPv6.'],
+  ['exec', 9, 'show interfaces tunnel <number>', 'Tunnel state, source, destination and the tunnel protocol.'],
 
   ['if', 10, 'ip nat inside', 'Mark a LAN-side interface for NAT.'],
   ['if', 10, 'ip nat outside', 'Mark the internet-side interface for NAT.'],
@@ -266,17 +278,21 @@ const C = [
   ['config', 17, 'no cdp run', 'Turn off CDP on the whole device. no cdp enable turns it off on one interface.'],
   ['exec', 17, 'show cdp neighbors detail', 'Neighbors with their IP address and IOS version.'],
   ['exec', 17, 'copy running-config tftp:', 'Back up the configuration to a TFTP server. You are asked for its address and a file name.'],
-].map(([mode, topic, cmd, desc]) => ({ mode, topic: TOPICS[topic], cmd, desc }));
+].map(([mode, topic, cmd, desc]) => ({ mode, topic: TOPICS[topic], cmd, desc: t(desc) }));
 
 export const COMMANDS = C;
 
 const highlight = (cmd) => esc(cmd).replace(/&lt;([^&]+)&gt;/g, '<i>&lt;$1&gt;</i>');
 
+// In Italian, "e" finds "è" and so on: accents are ignored when searching.
+const fold = lang === 'it' ? (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '') : (text) => text;
+
+// Matches the command (English) and the description, topic and mode name as shown.
 export function search(query, topic = '') {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = fold(query.toLowerCase()).split(/\s+/).filter(Boolean);
   return COMMANDS.filter((c) => {
     if (topic && c.topic !== topic) return false;
-    const hay = `${c.cmd} ${c.desc} ${c.topic} ${MODES[c.mode].name}`.toLowerCase();
+    const hay = fold(`${c.cmd} ${c.desc} ${c.topic} ${MODES[c.mode].name}`.toLowerCase());
     return words.every((w) => hay.includes(w));
   });
 }
@@ -286,12 +302,12 @@ export function init() {
   const select = $('#ref-topic');
   const out = $('#ref-results');
   const countNode = $('#ref-count');
-  select.innerHTML = `<option value="">All topics</option>${TOPICS.map((t) => `<option>${esc(t)}</option>`).join('')}`;
+  select.innerHTML = `<option value="">${esc(t('All topics'))}</option>${TOPICS.map((name) => `<option>${esc(name)}</option>`).join('')}`;
   const draw = () => {
     const found = search(input.value, select.value);
-    countNode.textContent = found.length === COMMANDS.length ? `${found.length} commands` : `${found.length} of ${COMMANDS.length} commands`;
+    countNode.textContent = found.length === COMMANDS.length ? t('{n} commands', { n: found.length }) : t('{n} of {total} commands', { n: found.length, total: COMMANDS.length });
     if (!found.length) {
-      out.innerHTML = '<p class="hint empty-list">Nothing matches. Try fewer words, or a command such as ospf, trunk or nat.</p>';
+      out.innerHTML = `<p class="hint empty-list">${esc(t('Nothing matches. Try fewer words, or a command such as ospf, trunk or nat.'))}</p>`;
       return;
     }
     const groups = new Map();
@@ -304,7 +320,7 @@ export function init() {
         <h3 class="section-title">${esc(topic)}</h3>
         <dl class="ref-list">${list.map((c) => `
           <div class="ref-row">
-            <dt><span class="ref-prompt" title="${esc(MODES[c.mode].name)} mode">${esc(MODES[c.mode].prompt)}</span> <code>${highlight(c.cmd)}</code></dt>
+            <dt><span class="ref-prompt" title="${esc(t('{mode} mode', { mode: MODES[c.mode].name }))}">${esc(MODES[c.mode].prompt)}</span> <code>${highlight(c.cmd)}</code></dt>
             <dd>${esc(c.desc)}</dd>
           </div>`).join('')}
         </dl>

@@ -3,8 +3,30 @@
 // generator, the lab checks and the running-config reader can be tested.
 import * as ip from './ipv4.js';
 import * as v6 from './ipv6.js';
+import { matchesMd5 } from './md5crypt.js';
 
 export const TYPES = { router: 'Router', switch: 'Switch', l3switch: 'Layer 3 switch' };
+
+/* Passwords */
+
+// A secret kept as Cisco writes it once hashed: "5 $1$salt$hash" (type 5, MD5).
+const HASHED = /^5 (\$1\$[^$]{0,8}\$[./0-9A-Za-z]{22})$/;
+export const isHashed = (value) => HASHED.test(String(value).trim());
+
+/** The allowed passwords from a lab setting such as "cisco, class". Empty: no rule. */
+export const passwordList = (text) => String(text ?? '').split(/[\s,]+/).filter(Boolean);
+
+const hashChecks = new Map();
+/** Whether a password, or a "5 $1$..." hash of one, is in the allowed list. */
+export function passwordAllowed(value, allowed) {
+  const hash = String(value).trim().match(HASHED)?.[1];
+  if (!hash) return allowed.includes(String(value).trim());
+  return allowed.some((candidate) => {
+    const key = `${candidate}\n${hash}`;
+    if (!hashChecks.has(key)) hashChecks.set(key, matchesMd5(hash, candidate));
+    return hashChecks.get(key);
+  });
+}
 
 let idCounter = 0;
 export const newId = () => `d${Date.now().toString(36)}${(idCounter++).toString(36)}`;
@@ -24,13 +46,16 @@ export function blankDevice(type = 'router', hostname = type === 'router' ? 'R1'
     ssh: false,
     domain: 'its.local',
     sshUser: 'admin',
-    sshSecret: 'cisco12345',
+    sshSecret: 'cisco',
+    users: [],
     interfaces: [],
     routes: [],
     ospf: false,
     ospf3: false,
     rip: false,
     eigrp: false,
+    ripng: false,
+    ripngName: 'RIPNG',
     ospfPid: '1',
     ospfArea: '0',
     eigrpAs: '1',
@@ -109,16 +134,20 @@ export function blankDevice(type = 'router', hostname = type === 'router' ? 'R1'
 }
 
 export const BLANK_ROW = {
-  interfaces: { name: '', desc: '', v4: '', v6: '', ll: '', v6mode: 'slaac', nat: 'none', helper: '', dhcp: false },
+  interfaces: { name: '', desc: '', v4: '', v6: '', ll: '', v6mode: 'slaac', nat: 'none', helper: '', dhcp: false, clock: '', tunSrc: '', tunDst: '', tunMode: 'gre' },
   routes: { dest: '', via: '', ad: '' },
   vlans: { id: '', name: '', ports: '' },
   channels: { id: '', ports: '', protocol: 'lacp-active', mode: 'trunk', vlan: '' },
   acls: { name: '', kind: 'extended', rules: '', apply: '' },
   forwards: { proto: 'tcp', local: '', localPort: '', global: '', globalPort: '' },
   hsrp: { iface: '', group: '1', vip: '', priority: '', preempt: true },
+  users: { name: '', privilege: '', secret: '' },
   links: { a: '', ai: '', b: '', bi: '' },
 };
-export const DEVICE_LISTS = ['interfaces', 'routes', 'vlans', 'channels', 'acls', 'forwards', 'hsrp'];
+export const DEVICE_LISTS = ['interfaces', 'routes', 'vlans', 'channels', 'acls', 'forwards', 'hsrp', 'users'];
+
+// Clock rates a Packet Tracer serial DCE port accepts, in bit/s.
+export const CLOCK_RATES = [1200, 2400, 4800, 9600, 19200, 38400, 56000, 64000, 72000, 125000, 128000, 148000, 250000, 500000, 800000, 1000000, 1300000, 2000000, 4000000];
 
 // Fills in fields added since a device was saved.
 export function normalizeDevice(device) {
@@ -190,10 +219,11 @@ const IFACE = {
   vl: 'Vlan', vlan: 'Vlan',
   te: 'TenGigabitEthernet', ten: 'TenGigabitEthernet', tengigabitethernet: 'TenGigabitEthernet',
   po: 'Port-channel', 'port-channel': 'Port-channel',
+  tu: 'Tunnel', tun: 'Tunnel', tunnel: 'Tunnel',
 };
 const SHORT = {
   GigabitEthernet: 'g', FastEthernet: 'f', Serial: 's', Ethernet: 'e', Loopback: 'lo',
-  Vlan: 'vlan ', TenGigabitEthernet: 'te', 'Port-channel': 'po',
+  Vlan: 'vlan ', TenGigabitEthernet: 'te', 'Port-channel': 'po', Tunnel: 'tunnel ',
 };
 
 export function expandInterface(text) {
@@ -446,7 +476,7 @@ export function analyze(d) {
     helpers: [],
     routes: [],
     features: new Set(),
-    protocols: { ospf: d.ospf && !isSwitch, ospf3: d.ospf3 && !isSwitch, rip: d.rip && !isSwitch, eigrp: d.eigrp && !isSwitch },
+    protocols: { ospf: d.ospf && !isSwitch, ospf3: d.ospf3 && !isSwitch, rip: d.rip && !isSwitch, eigrp: d.eigrp && !isSwitch, ripng: d.ripng && !isSwitch },
     ospfArea: (d.ospfArea || '0').trim() || '0',
     eigrpAs: (d.eigrpAs || '1').trim() || '1',
     passive: new Set(),
@@ -488,10 +518,19 @@ export function analyze(d) {
     }
   }
   const secrets = [['enableSecret', 'Enable secret'], ['consolePassword', 'Console password'], ['vtyPassword', 'VTY password'], ['sshSecret', 'SSH user secret']];
+  // The login passwords the config sets, for the lab's allowed-passwords rule.
+  // Only these: RADIUS and TACACS+ keys and Wi-Fi passphrases are shared with
+  // a server or the clients, so they're left out of the rule on purpose.
+  info.passwords = [];
   for (const [key, label] of secrets) {
     const value = d[key].trim();
-    if (/\s/.test(value)) warn(`${label}: spaces would become part of the password`);
     const used = key === 'sshSecret' ? d.ssh : key === 'vtyPassword' ? !d.ssh : true;
+    if (value && used) info.passwords.push({ label, value });
+    if (isHashed(value)) {
+      if (key !== 'enableSecret' && key !== 'sshSecret') warn(`${label}: a type 5 hash only works as a secret. Type the password itself.`);
+      continue;
+    }
+    if (/\s/.test(value)) warn(`${label}: spaces would become part of the password`);
     if (minLength && value && used && value.length < minLength) warn(`${label}: it is shorter than the ${minLength}-character minimum, so IOS rejects it`);
   }
   if (d.enableSecret.trim()) L.push(`enable secret ${d.enableSecret.trim()}`);
@@ -607,6 +646,29 @@ export function analyze(d) {
     });
   }
 
+  /* Local user accounts */
+  const userNames = new Set(d.ssh && d.sshUser.trim() ? [d.sshUser.trim().toLowerCase()] : []);
+  info.users = [];
+  d.users.forEach((row, i) => {
+    const name = row.name.trim();
+    const secret = row.secret.trim();
+    const privilege = row.privilege.trim();
+    if (!name && !secret) return;
+    const where = `User ${name || i + 1}`;
+    if (!name || /\s/.test(name)) { warn(`${where}: the username is one word with no spaces`); return; }
+    if (!secret) { warn(`${where}: give the user a secret, or nobody can log in with it`); return; }
+    if (!isHashed(secret) && /\s/.test(secret)) warn(`${where}: spaces would become part of the secret`);
+    if (!isHashed(secret) && minLength && secret.length < minLength) warn(`${where}: the secret is shorter than the ${minLength}-character minimum, so IOS rejects it`);
+    if (privilege && !isNumberIn(privilege, 0, 15)) { warn(`${where}: privilege goes from 0 to 15 (1 if left empty, 15 starts in privileged EXEC)`); return; }
+    if (userNames.has(name.toLowerCase())) { warn(`${where}: this username is already set${d.ssh && name.toLowerCase() === d.sshUser.trim().toLowerCase() ? ' as the SSH user' : ''}`); return; }
+    userNames.add(name.toLowerCase());
+    L.push(`username ${name}${privilege ? ` privilege ${privilege}` : ''} secret ${secret}`);
+    info.passwords.push({ label: `User ${name}`, value: secret });
+    info.users.push({ name, privilege: Number(privilege || 1) });
+    info.features.add('users');
+  });
+  if (info.users.length) L.push('!');
+
   /* Console and VTY lines */
   const lineExtras = execTimeout ? [` exec-timeout ${execTimeout} 0`] : [];
   const consoleLines = [];
@@ -619,7 +681,7 @@ export function analyze(d) {
   if (vtyAcls.length > 1) warn(`VTY lines: only one ACL can filter them, but ${vtyAcls.join(' and ')} both say vty`);
   if (d.ssh) {
     if (!d.domain.trim()) warn('SSH: a domain name is needed to generate the RSA keys');
-    if (!d.sshUser.trim() || !d.sshSecret.trim()) warn('SSH: set a username and secret, or nobody can log in');
+    if ((!d.sshUser.trim() || !d.sshSecret.trim()) && !info.users.length) warn('SSH: set a username and secret, or add a local user, or nobody can log in');
     if (!hostname) warn('SSH: the RSA keys need a hostname other than the default');
     if (d.domain.trim()) L.push(`ip domain-name ${d.domain.trim()}`);
     if (d.sshUser.trim() && d.sshSecret.trim()) L.push(`username ${d.sshUser.trim()} secret ${d.sshSecret.trim()}`);
@@ -768,6 +830,29 @@ export function analyze(d) {
           warn(`${item.label}: ${error.message}`);
         }
       }
+      if (entry.clock.trim()) {
+        const rate = Number(entry.clock.trim());
+        if (!/^Serial/.test(full)) warn(`${item.label}: only serial interfaces take a clock rate`);
+        else if (!CLOCK_RATES.includes(rate)) warn(`${item.label}: the clock rate is in bit/s, one of ${CLOCK_RATES.filter((r) => r >= 9600).join(', ')}`);
+        else item.clock = rate;
+      }
+      if (/^Tunnel/.test(full)) {
+        item.tunnel = { mode: entry.tunMode === 'ipv6ip' ? 'ipv6ip' : 'gre' };
+        if (!isRouter) warn(`${item.label}: tunnel interfaces need a router`);
+        const src = entry.tunSrc.trim();
+        if (!src) warn(`${item.label}: set the tunnel source, the interface or address the tunnel starts from`);
+        else if (expandInterface(src)) item.tunnel.srcIface = expandInterface(src);
+        else {
+          try { item.tunnel.srcAddress = ip.parseAddress(src); } catch { warn(`${item.label}: the tunnel source is an interface such as s0/0/0, or an IPv4 address`); }
+        }
+        const dst = entry.tunDst.trim();
+        if (!dst) warn(`${item.label}: set the tunnel destination, the far router's public IPv4 address`);
+        else {
+          try { item.tunnel.dst = ip.parseAddress(dst); } catch (error) { warn(`${item.label}, tunnel destination: ${error.message}`); }
+        }
+        if (item.tunnel.mode === 'ipv6ip' && (item.v4 || item.dhcpClient)) warn(`${item.label}: an IPv6-over-IPv4 tunnel carries only IPv6. Remove its IPv4 address, or use GRE.`);
+        if (!item.v4 && !item.v6 && !item.ll) warn(`${item.label}: give the tunnel an address inside it${item.tunnel.mode === 'ipv6ip' ? ', an IPv6 address such as 2001:db8:ffff::1/64' : ', such as 172.16.255.1/30'}`);
+      }
       if (entry.dhcp && !item.v4) warn(`${item.label}: a DHCP pool needs a fixed IPv4 address on the interface`);
       if (entry.helper.trim()) {
         try {
@@ -780,6 +865,23 @@ export function analyze(d) {
       }
       ifaces.push(item);
     });
+  }
+  // A tunnel source given as an interface takes that interface's IPv4 address.
+  info.tunnels = [];
+  for (const item of ifaces.filter((i) => i.tunnel)) {
+    const t = item.tunnel;
+    if (t.srcIface) {
+      const source = ifaces.find((i) => i.full === t.srcIface);
+      if (t.srcIface === item.full) warn(`${item.label}: a tunnel can't start from itself. Use the interface that faces the far router.`);
+      else if (!source) warn(`${item.label}: the tunnel source ${shortInterface(t.srcIface)} isn't in the interface list`);
+      else if (!source.v4) warn(`${item.label}: the tunnel source ${source.label} has no IPv4 address, so the tunnel stays down`);
+      else t.srcAddress = source.v4.address;
+    } else if (t.srcAddress !== undefined && !ifaces.some((i) => i.v4?.address === t.srcAddress)) {
+      warn(`${item.label}: no interface here has the tunnel source address ${ip.format(t.srcAddress)}`);
+    }
+    if (t.dst !== undefined && t.dst === t.srcAddress) warn(`${item.label}: the tunnel destination is this router's own source address`);
+    info.tunnels.push({ label: item.label, full: item.full, mode: t.mode, src: t.srcAddress, dst: t.dst, v4: item.v4, v6: item.v6 });
+    info.features.add('tunnel');
   }
   const anyV6 = ifaces.some((i) => i.v6 || i.ll || i.v6auto) || anyIpv6Route;
   if (anyV6 && !isSwitch) {
@@ -813,6 +915,18 @@ export function analyze(d) {
     }
     L.push(' exit', '!');
     info.features.add('ospf3');
+  }
+
+  // RIPng: a named process, then "ipv6 rip NAME enable" on each IPv6 interface.
+  const ripngName = (d.ripngName || '').trim() || 'RIPNG';
+  if (info.protocols.ripng) {
+    if (!/^[\w-]+$/.test(ripngName)) warn('RIPng: the process name is one word, such as RIPNG');
+    else {
+      if (!ifaces.some((i) => i.v6 || i.ll)) warn('RIPng: no interface has an IPv6 address');
+      L.push(`ipv6 router rip ${ripngName}`, ' exit', '!');
+      info.ripngName = ripngName;
+      info.features.add('ripng');
+    }
   }
 
   /* OSPF interface settings and HSRP, written inside each interface */
@@ -889,6 +1003,7 @@ export function analyze(d) {
     if (item.svi && isL3 && !info.vlans.has(full.slice(4))) warn(`${item.label}: VLAN ${full.slice(4)} isn't in the VLAN list, so the interface stays down`);
     if (item.v4) L.push(` ip address ${ip.format(item.v4.address)} ${ip.format(item.v4.mask)}`);
     if (item.dhcpClient) L.push(' ip address dhcp');
+    if (item.clock) L.push(` clock rate ${item.clock}`);
     if (item.helper !== undefined) L.push(` ip helper-address ${ip.format(item.helper)}`);
     if (hsrpBy.has(full)) {
       if (d.hsrpV2) L.push(' standby version 2');
@@ -919,10 +1034,21 @@ export function analyze(d) {
       L.push(` ipv6 dhcp server ${name}`);
     }
     if (info.protocols.ospf3 && (item.v6 || item.ll) && !info.excluded.has(portKey(full))) L.push(` ipv6 ospf ${pid} area ${area}`);
+    if (info.ripngName && (item.v6 || item.ll) && !info.excluded.has(portKey(full))) {
+      L.push(` ipv6 rip ${info.ripngName} enable`);
+      item.ripng = true;
+    }
+    if (item.tunnel) {
+      const t = item.tunnel;
+      if (t.srcIface) L.push(` tunnel source ${t.srcIface}`);
+      else if (t.srcAddress !== undefined) L.push(` tunnel source ${ip.format(t.srcAddress)}`);
+      if (t.dst !== undefined) L.push(` tunnel destination ${ip.format(t.dst)}`);
+      if (t.mode === 'ipv6ip') L.push(' tunnel mode ipv6ip');
+    }
     if (!item.sub) L.push(' no shutdown');
     L.push(' exit', '!');
     if (item.sub) continue;
-    setPort(full, { role: item.svi ? 'svi' : 'routed', v4: item.v4, v6: item.v6, label: item.label, nat: entry.nat, ospfNet: item.ospfNet, ospfPriority: item.ospfPriority, vip: item.vip });
+    setPort(full, { role: item.svi ? 'svi' : item.tunnel ? 'tunnel' : 'routed', v4: item.v4, v6: item.v6, label: item.label, nat: entry.nat, ospfNet: item.ospfNet, ospfPriority: item.ospfPriority, vip: item.vip, ripng: item.ripng, clock: item.clock });
   }
   for (const [key, subs] of parents) {
     const existing = info.ports.get(key);
@@ -1428,6 +1554,7 @@ export function checkLab(lab, infos) {
       if (port.role === 'missing') bad(`${end(info, port)} isn't configured, so it stays shut down`);
       if (port.role === 'unused') bad(`${end(info, port)} is in the unused ports, so it is shut down`);
       if (port.role === 'svi') bad(`${port.label} is a VLAN interface, not a port you can plug a cable into`);
+      if (port.role === 'tunnel') bad(`${port.label} is a tunnel, not a port you can plug a cable into. Cable the interface it runs over.`);
     }
     if (notes.length) return { notes };
 
@@ -1469,6 +1596,15 @@ export function checkLab(lab, infos) {
         else if (typeOf(a) === 'point-to-point' && a.ospfNet) good('OSPF point-to-point: no DR election on this link');
       }
       if (A.nat && B.nat && a.nat === 'outside' && b.nat === 'outside') good('NAT outside on both ends');
+      if (/^Serial/.test(a.name) && /^Serial/.test(b.name)) {
+        if (!a.clock && !b.clock) bad('Serial link: set a clock rate on the DCE end, the one with the clock icon on the cable in Packet Tracer. Without it the link stays down.');
+        else if (a.clock && b.clock) bad('Serial link: both ends have a clock rate. Only the DCE end takes one.');
+        else good(`Clock rate ${(a.clock || b.clock).toLocaleString('en-US')} bit/s from ${a.clock ? end(A, a) : end(B, b)}`);
+      }
+      if ((a.ripng || b.ripng) && (a.v6 || b.v6)) {
+        if (a.ripng && b.ripng) good('RIPng on both ends');
+        else bad(`RIPng runs on ${a.ripng ? end(A, a) : end(B, b)} but not on ${a.ripng ? end(B, b) : end(A, a)}`);
+      }
     } else if ((a.role === 'parent' || l3(a)) && l2(b) || (b.role === 'parent' || l3(b)) && l2(a)) {
       const [R, r, S, s] = l2(b) ? [A, a, B, b] : [B, b, A, a];
       if (r.subs) {
@@ -1579,6 +1715,34 @@ export function checkLab(lab, infos) {
   for (const info of infos) for (const vlan of info.stp?.root || []) roots.set(vlan, [...(roots.get(vlan) || []), info.hostname]);
   for (const [vlan, names] of roots) if (names.length > 1) general.push(`VLAN ${vlan}: ${names.join(' and ')} are both set as root primary. Make one of them root secondary.`);
 
+  // The lab's password rule, such as a class where every password is cisco or class.
+  const allowed = passwordList(lab.allowedPasswords);
+  if (allowed.length) {
+    const names = allowed.length > 1 ? `${allowed.slice(0, -1).join(', ')} or ${allowed.at(-1)}` : allowed[0];
+    for (const info of infos) {
+      for (const { label, value } of info.passwords || []) {
+        if (passwordAllowed(value, allowed)) continue;
+        deviceNotes.get(info.id).push(isHashed(value)
+          ? `${label}: the stored hash isn't ${names}. Set it again with an allowed password.`
+          : `${label}: "${value}" isn't an allowed password. Use ${names}.`);
+      }
+    }
+  }
+
+  // Tunnels: the far router owns the destination and has a tunnel pointing back.
+  for (const info of infos) {
+    for (const t of info.tunnels || []) {
+      const owner = t.dst !== undefined && owners.get(t.dst);
+      if (!owner || owner.info === info) continue;
+      const peer = (owner.info.tunnels || []).find((u) => u.dst === t.src && t.src !== undefined);
+      const note = (text) => deviceNotes.get(info.id).push(`${t.label}: ${text}`);
+      if (!peer) { note(`${owner.info.hostname} owns ${ip.format(t.dst)} but has no tunnel back to ${t.src !== undefined ? ip.format(t.src) : 'this router'}`); continue; }
+      if (peer.mode !== t.mode) note(`this end is ${t.mode === 'gre' ? 'GRE' : 'IPv6 over IPv4'} but ${owner.info.hostname} ${peer.label} is ${peer.mode === 'gre' ? 'GRE' : 'IPv6 over IPv4'}. Use the same mode on both ends.`);
+      if (t.v4 && peer.v4 && t.v4.network !== peer.v4.network) note(`the inside addresses ${net4(t.v4)} and ${owner.info.hostname}'s ${net4(peer.v4)} are in different subnets`);
+      if (t.v6 && peer.v6 && v6.network(t.v6.address, t.v6.prefix) !== v6.network(peer.v6.address, peer.v6.prefix)) note(`the inside addresses ${net6(t.v6)} and ${owner.info.hostname}'s ${net6(peer.v6)} are in different subnets`);
+    }
+  }
+
   const hasL3 = infos.some((info) => info.type !== 'switch');
   for (const info of infos) {
     if (info.gateway !== null && info.gateway !== undefined && hasL3) {
@@ -1676,7 +1840,7 @@ export function verifyCommands(info, lab, infos) {
     if (info.features.has('eigrp')) codes.push('D for EIGRP');
     if (info.features.has('rip')) codes.push('R for RIP');
     routeItems.push({ cmd: 'show ip route', look: `C and L lines for each connected subnet${codes.length ? `, ${codes.join(', ')}` : ''}.${remote.length ? ` Networks on other devices: ${remote.slice(0, 8).join(', ')}${remote.length > 8 ? '…' : ''}.` : ''}${info.routes.some((r) => r.isDefault && !r.v6) ? ' "Gateway of last resort" is set by the default route.' : ''}` });
-    if (info.features.has('ipv6')) routeItems.push({ cmd: 'show ipv6 route', look: `C and L entries for each IPv6 interface${info.features.has('ospf3') ? ', O for OSPFv3 routes' : ''}${info.routes.some((r) => r.v6) ? ', S for static ones' : ''}.` });
+    if (info.features.has('ipv6')) routeItems.push({ cmd: 'show ipv6 route', look: `C and L entries for each IPv6 interface${info.features.has('ospf3') ? ', O for OSPFv3 routes' : ''}${info.features.has('ripng') ? ', R for RIPng routes' : ''}${info.routes.some((r) => r.v6) ? ', S for static ones' : ''}.` });
     add('Routing table', routeItems);
   }
 
@@ -1693,6 +1857,28 @@ export function verifyCommands(info, lab, infos) {
       { cmd: 'show ipv6 ospf neighbor', look: 'Each IPv6 neighbor reaches FULL. The neighbor ID is the other router\'s router ID.' },
       { cmd: 'show ipv6 ospf interface brief', look: 'The interfaces running OSPFv3 and their area.' },
     ]);
+  }
+  if (info.features.has('ripng')) {
+    const on = (info.ifaces || []).filter((i) => i.ripng).map((i) => i.label);
+    add('RIPng', [
+      { cmd: 'show ipv6 protocols', look: `IPv6 Routing Protocol is "rip ${info.ripngName}", with ${on.length ? on.join(', ') : 'its interfaces'} listed.` },
+      { cmd: 'show ipv6 rip', look: `Process ${info.ripngName}, sending updates every 30 seconds on port 521.` },
+      { cmd: 'show ipv6 route rip', look: 'R entries for the IPv6 networks of the other RIPng routers. None after a minute: check that the neighbor enables RIPng on the shared link.' },
+    ]);
+  }
+  if (info.tunnels?.length) {
+    const t = info.tunnels[0];
+    add('Tunnel', [
+      { cmd: `show interfaces ${t.label.replace(' ', '')}`, look: `"${t.full} is up, line protocol is up" and "Tunnel source ${t.src !== undefined ? ip.format(t.src) : '…'}, destination ${t.dst !== undefined ? ip.format(t.dst) : '…'}", with the protocol ${t.mode === 'ipv6ip' ? 'IPv6/IP' : 'GRE/IP'}. Line protocol down: the destination isn't reachable over IPv4 yet.` },
+      { cmd: t.v6 ? `ping ipv6 ${v6.compress(t.v6.address)}` : 'show ip interface brief', look: t.v6 ? 'Ping this end\'s tunnel address from the router at the other end: replies mean IPv6 crosses the IPv4 network.' : `${t.label} is up/up with its inside address.` },
+    ]);
+  }
+  const serials = (info.ifaces || []).filter((i) => i.clock);
+  if (serials.length) {
+    add('Serial clock', serials.slice(0, 2).map((i) => ({ cmd: `show controllers ${i.label.replace(/^s/, 'serial ')}`, look: `"DCE V.35, clock rate ${i.clock}". If it says DTE, the clock rate belongs on the router at the other end of the cable.` })));
+  }
+  if (info.users?.length) {
+    add('Local users', [{ cmd: 'show running-config | include username', look: `${info.users.map((u) => `${u.name}${u.privilege !== 1 ? ` at privilege ${u.privilege}` : ''}`).join(', ')}, with the secrets hashed. A user at privilege 15 lands straight at the # prompt.` }]);
   }
   if (info.features.has('eigrp')) {
     const list = neighbors('eigrp');

@@ -1,8 +1,11 @@
 // Helpers shared by every view on the page.
+import { t, tm, lang } from './i18n.js';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-export const count = (value) => value.toLocaleString('en-US');
+// Italian groups thousands with a dot, and 'always' keeps it for four digits too (1.024).
+export const count = (value) => (lang === 'it' ? value.toLocaleString('it-IT', { useGrouping: 'always' }) : value.toLocaleString('en-US'));
+// Callers pass the translated singular and plural words.
 export const plural = (value, one, many = `${one}s`) => `${count(value)} ${value === 1 || value === 1n ? one : many}`;
 export const esc = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const mono = (text) => `<span class="mono">${esc(text)}</span>`;
@@ -23,17 +26,22 @@ export function save(patch) {
 }
 export const sessionKey = (name) => `${STORE}:${name}`;
 
+// An error built by the page itself already has its text in the chosen language.
+export const localized = (error) => Object.assign(error, { localized: true });
+
+// Messages from ipv4.js and ipv6.js are English, so they are translated here, where they are shown.
 export function setMessage(input, message, fallback) {
   const node = document.getElementById(input.getAttribute('aria-describedby'));
   input.setAttribute('aria-invalid', message ? 'true' : 'false');
   if (!node) return;
   node.className = message ? 'error' : 'hint';
-  node.textContent = message || fallback;
+  node.textContent = message ? tm(message) : fallback;
 }
 
 export function showError(node, error) {
   node.hidden = !error;
-  node.textContent = error ? error.message || String(error) : '';
+  const text = error ? error.message || String(error) : '';
+  node.textContent = error && !error.localized ? tm(text) : text;
 }
 
 export async function copyText(text, button) {
@@ -42,9 +50,9 @@ export async function copyText(text, button) {
   label.dataset.label = original;
   try {
     await navigator.clipboard.writeText(text);
-    label.textContent = 'Copied';
+    label.textContent = t('Copied');
   } catch {
-    label.textContent = 'Copy blocked by the browser';
+    label.textContent = t('Copy blocked by the browser');
   }
   clearTimeout(button._reset);
   button._reset = setTimeout(() => { label.textContent = label.dataset.label; }, 1600);

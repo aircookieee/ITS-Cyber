@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <!-- Italian or English, as chosen in the sidebar; read before any module runs. -->
+  <script>try { if (localStorage.getItem('cookiebox-lang') === 'it') document.documentElement.lang = 'it'; } catch { /* storage blocked: English */ }</script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Network calculator · cookiebox.moe</title>
   <meta name="description" content="IPv4 and IPv6 subnetting, VLSM, route summaries, practice exercises and a Packet Tracer lab builder for Cisco IOS configurations, with an IOS command reference.">
@@ -11,21 +13,54 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500&display=swap">
-  <link rel="stylesheet" href="../assets/site.css">
-  <link rel="stylesheet" href="subnet.css">
-  <script type="module" src="app.js"></script>
+  <link rel="stylesheet" href="../assets/site.css?v=2026-12-03">
+  <link rel="stylesheet" href="subnet.css?v=2026-12-03">
+  <!-- Versioned URLs keep a browser from mixing cached old modules with a new
+       page. On every release, replace the v= value everywhere in this file.
+       The import map gives the versioned URL to the plain './x.js' imports
+       inside the modules; the preload links fetch the whole module graph at
+       once instead of one import level at a time. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "./i18n.js": "./i18n.js?v=2026-12-03",
+      "./it.js": "./it.js?v=2026-12-03",
+      "./it-page.js": "./it-page.js?v=2026-12-03",
+      "./it-calc.js": "./it-calc.js?v=2026-12-03",
+      "./it-lab.js": "./it-lab.js?v=2026-12-03",
+      "./it-checks.js": "./it-checks.js?v=2026-12-03",
+      "./it-ref.js": "./it-ref.js?v=2026-12-03",
+      "./ios.js": "./ios.js?v=2026-12-03",
+      "./iosgen.js": "./iosgen.js?v=2026-12-03",
+      "./iosparse.js": "./iosparse.js?v=2026-12-03",
+      "./iosref.js": "./iosref.js?v=2026-12-03",
+      "./md5crypt.js": "./md5crypt.js?v=2026-12-03",
+      "./pkt.js": "./pkt.js?v=2026-12-03",
+      "./rail.js": "./rail.js?v=2026-12-03",
+      "./ipv4.js": "./ipv4.js?v=2026-12-03",
+      "./ipv6.js": "./ipv6.js?v=2026-12-03",
+      "./ui.js": "./ui.js?v=2026-12-03",
+      "./v6view.js": "./v6view.js?v=2026-12-03"
+    }
+  }
+  </script>
+  <link rel="modulepreload" href="i18n.js?v=2026-12-03">
+  <link rel="modulepreload" href="ios.js?v=2026-12-03">
+  <link rel="modulepreload" href="iosgen.js?v=2026-12-03">
+  <link rel="modulepreload" href="iosparse.js?v=2026-12-03">
+  <link rel="modulepreload" href="iosref.js?v=2026-12-03">
+  <link rel="modulepreload" href="md5crypt.js?v=2026-12-03">
+  <link rel="modulepreload" href="pkt.js?v=2026-12-03">
+  <link rel="modulepreload" href="rail.js?v=2026-12-03">
+  <link rel="modulepreload" href="ipv4.js?v=2026-12-03">
+  <link rel="modulepreload" href="ipv6.js?v=2026-12-03">
+  <link rel="modulepreload" href="ui.js?v=2026-12-03">
+  <link rel="modulepreload" href="v6view.js?v=2026-12-03">
+  <script type="module" src="app.js?v=2026-12-03"></script>
 </head>
-<body>
+<body class="tool-page">
   <main class="window tool-window">
-    <header class="window-head">
-      <a class="corner-button" href="../" aria-label="All tools">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
-      </a>
-      <div>
-        <h1>Network calculator</h1>
-        <p class="subtitle">Worked out in your browser. Inputs stay on this device.</p>
-      </div>
-    </header>
+    <h1 class="visually-hidden">Network calculator</h1>
 
     <div class="window-body tool-layout">
       <nav class="sidebar" aria-label="Sections">
@@ -35,23 +70,23 @@
         </button>
         <div class="nav-group">
           <p class="nav-label">IPv4</p>
-          <a href="#calc" data-view="calc">Calculate</a>
-          <a href="#split" data-view="split">Split</a>
-          <a href="#vlsm" data-view="vlsm">VLSM</a>
-          <a href="#summarize" data-view="summarize">Summarize</a>
-          <a href="#prefixes" data-view="prefixes">Prefix table</a>
+          <a href="#calc" data-view="calc"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16h.01M12 16h.01M15.5 16h.01"/></svg><span class="nav-text">Calculate</span></a>
+          <a href="#split" data-view="split"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 4v16M4 12h16"/></svg><span class="nav-text">Split</span></a>
+          <a href="#vlsm" data-view="vlsm"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M11 4v16M11 11h9M15.5 11v9"/></svg><span class="nav-text">VLSM</span></a>
+          <a href="#summarize" data-view="summarize"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h5l4 6h7M4 18h5l4-6M17 9l3 3-3 3"/></svg><span class="nav-text">Summarize</span></a>
+          <a href="#prefixes" data-view="prefixes"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M4 14.5h16M10 5v14"/></svg><span class="nav-text">Prefix table</span></a>
         </div>
         <div class="nav-group">
           <p class="nav-label">IPv6</p>
-          <a href="#v6calc" data-view="v6calc">Calculate</a>
-          <a href="#v6split" data-view="v6split">Subnetting</a>
+          <a href="#v6calc" data-view="v6calc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/><path d="M9 9h6M9 12h6M9 15h4"/></svg><span class="nav-text">Calculate</span></a>
+          <a href="#v6split" data-view="v6split"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v5M6 15v-3h12v3"/><rect x="3.5" y="15" width="5" height="5" rx="1"/><rect x="15.5" y="15" width="5" height="5" rx="1"/></svg><span class="nav-text">Subnetting</span></a>
         </div>
         <div class="nav-group">
           <p class="nav-label">Packet Tracer</p>
-          <a href="#ios" data-view="ios">Lab builder</a>
+          <a href="#ios" data-view="ios"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="12" width="18" height="8" rx="2"/><path d="M7 16h.01M11 16h.01M12 12V5M8.5 8L12 4.5 15.5 8"/></svg><span class="nav-text">Lab builder</span></a>
           <div class="lab-nav" id="ios-nav">
             <p class="nav-label" id="ios-devices-label">Devices</p>
-            <div class="device-list" id="ios-devices" role="tablist" aria-orientation="vertical" aria-labelledby="ios-devices-label"></div>
+            <div class="device-list" id="ios-devices" role="group" aria-labelledby="ios-devices-label"></div>
             <div class="lab-add">
               <button class="add-device" type="button" id="ios-add-toggle" aria-expanded="false" aria-controls="ios-add-menu" title="Add a device"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add device</span></button>
               <div class="add-menu" id="ios-add-menu" role="group" aria-label="Add a device" hidden>
@@ -60,17 +95,28 @@
                 <button class="add-choice" type="button" data-new="l3switch" data-short="L3" title="Add a Layer 3 switch"><span>Layer 3 switch</span></button>
               </div>
             </div>
-            <p class="nav-label" id="ios-sections-label">Settings</p>
-            <div class="section-nav" id="ios-sections" aria-labelledby="ios-sections-label"></div>
+            <!-- Moved under the selected device's button; its button folds it away. -->
+            <div class="device-settings" id="ios-device-settings">
+              <p class="visually-hidden" id="ios-sections-label">Settings</p>
+              <div class="section-nav" id="ios-sections" aria-labelledby="ios-sections-label"></div>
+            </div>
             <p class="nav-label" id="ios-lab-label">Whole lab</p>
             <div class="section-nav" id="ios-lab-sections" aria-labelledby="ios-lab-label"></div>
           </div>
-          <a href="#iosref" data-view="iosref">Command reference</a>
+          <a href="#iosref" data-view="iosref"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg><span class="nav-text">Command reference</span></a>
         </div>
         <div class="nav-group">
           <p class="nav-label">Study</p>
-          <a href="#practice" data-view="practice">Practice</a>
+          <a href="#practice" data-view="practice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg><span class="nav-text">Practice</span></a>
         </div>
+        <div class="lang-switch" role="group" aria-label="Interface language">
+          <button type="button" data-lang="en" lang="en" translate="no" data-short="EN"><span>English</span></button>
+          <button type="button" data-lang="it" lang="it" translate="no" data-short="IT"><span>Italiano</span></button>
+        </div>
+        <a class="all-tools" href="../">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>
+          <span>All tools</span>
+        </a>
       </nav>
 
       <div class="views">
@@ -352,7 +398,7 @@
 
           <div class="lab" id="ios-lab">
 
-            <form class="lab-editor" id="ios-form" autocomplete="off" role="tabpanel">
+            <form class="lab-editor" id="ios-form" autocomplete="off">
               <p class="undo-bar" id="ios-undo" hidden><span></span> <button class="button small" type="button" id="ios-undo-button">Undo</button></p>
               <header class="editor-head">
                 <p class="editor-device" id="ios-editor-device"></p>
@@ -386,7 +432,9 @@
                   <div class="field"><label for="ios-enable">Enable secret</label><input class="input mono" id="ios-enable" data-key="enableSecret" spellcheck="false"></div>
                   <div class="field"><label for="ios-console">Console password</label><input class="input mono" id="ios-console" data-key="consolePassword" spellcheck="false"></div>
                   <div class="field wide"><label for="ios-banner">Banner (MOTD)</label><input class="input" id="ios-banner" data-key="banner"></div>
+                  <div class="field wide"><label for="ios-passwords">Allowed passwords, whole lab</label><input class="input mono" id="ios-passwords" placeholder="any password" spellcheck="false" aria-describedby="ios-passwords-hint"></div>
                 </div>
+                <p class="hint field-hint" id="ios-passwords-hint">Every password, secret and user secret on every device must be one of these, separated by commas or spaces. Type 5 hashes read from a config are checked too. RADIUS keys and Wi-Fi passwords are left out. Leave it empty to allow any.</p>
                 <div class="check-list">
                   <label class="check"><input type="checkbox" data-key="encrypt"><span>Encrypt passwords in the config (service password-encryption)</span></label>
                   <label class="check"><input type="checkbox" data-key="noLookup"><span>Don't try to resolve mistyped commands (no ip domain-lookup)</span></label>
@@ -408,6 +456,12 @@
                 </div>
                 <div class="ios-grid" data-when="!ssh">
                   <div class="field"><label for="ios-vty">VTY (Telnet) password</label><input class="input mono" id="ios-vty" data-key="vtyPassword" spellcheck="false"></div>
+                </div>
+                <h4 class="sub-title">Local users</h4>
+                <p class="hint section-hint">More accounts in the device's own user list, for SSH logins. Privilege 15 starts at the # prompt; leave it empty for the usual 1.</p>
+                <div class="list" id="ios-users"></div>
+                <div class="list-actions">
+                  <button class="button small" type="button" data-add="users"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add local user</button>
                 </div>
                 <h4 class="sub-title">Hardening</h4>
                 <div class="ios-grid">
@@ -563,14 +617,16 @@
                   <label class="check"><input type="checkbox" data-key="ospf3"><span>OSPFv3 on the interfaces with an IPv6 address</span></label>
                   <label class="check"><input type="checkbox" data-key="eigrp"><span>EIGRP</span></label>
                   <label class="check"><input type="checkbox" data-key="rip"><span>RIP version 2</span></label>
+                  <label class="check"><input type="checkbox" data-key="ripng"><span>RIPng on the interfaces with an IPv6 address</span></label>
                 </div>
-                <div class="ios-grid" data-when="ospf|ospf3|eigrp">
+                <div class="ios-grid" data-when="ospf|ospf3|eigrp|ripng">
                   <div class="field" data-when="ospf|ospf3"><label for="ios-ospf-pid">OSPF process ID</label><input class="input mono" id="ios-ospf-pid" data-key="ospfPid" inputmode="numeric"></div>
                   <div class="field" data-when="ospf|ospf3"><label for="ios-ospf-area">OSPF area</label><input class="input mono" id="ios-ospf-area" data-key="ospfArea" inputmode="numeric"></div>
                   <div class="field" data-when="eigrp"><label for="ios-eigrp-as">EIGRP AS number</label><input class="input mono" id="ios-eigrp-as" data-key="eigrpAs" inputmode="numeric"></div>
-                  <div class="field"><label for="ios-ospf-rid">Router ID</label><input class="input mono" id="ios-ospf-rid" data-key="routerId" placeholder="1.1.1.1" spellcheck="false"></div>
+                  <div class="field" data-when="ripng"><label for="ios-ripng-name">RIPng process name</label><input class="input mono" id="ios-ripng-name" data-key="ripngName" placeholder="RIPNG" spellcheck="false"></div>
+                  <div class="field" data-when="ospf|ospf3|eigrp"><label for="ios-ospf-rid">Router ID</label><input class="input mono" id="ios-ospf-rid" data-key="routerId" placeholder="1.1.1.1" spellcheck="false"></div>
                 </div>
-                <div class="ios-grid" data-when="ospf|ospf3|eigrp|rip">
+                <div class="ios-grid" data-when="ospf|ospf3|eigrp|rip|ripng">
                   <div class="field"><label for="ios-passive">Passive interfaces</label><input class="input mono" id="ios-passive" data-key="passive" placeholder="g0/0.10, g0/0.20" spellcheck="false"></div>
                   <div class="field"><label for="ios-exclude">Leave out of routing</label><input class="input mono" id="ios-exclude" data-key="exclude" placeholder="s0/0/1" spellcheck="false"></div>
                 </div>
@@ -638,7 +694,7 @@
               </div>
 
               <div class="ios-panel" data-section="acls" hidden>
-                <p class="hint section-hint">Write rules as in IOS, with /24 allowed in place of wildcard masks: <span class="mono">permit 192.168.10.0/24</span>, <span class="mono">deny tcp any host 10.0.0.5 eq 80</span>, <span class="mono">permit ip any any</span>. Apply to <span class="mono">g0/0 in</span>, <span class="mono">s0/0/0 out</span> or <span class="mono">vty</span>. Standard ACLs go close to the destination, extended ones close to the source.</p>
+                <p class="hint section-hint" data-i18n>Write rules as in IOS, with /24 allowed in place of wildcard masks: <span class="mono">permit 192.168.10.0/24</span>, <span class="mono">deny tcp any host 10.0.0.5 eq 80</span>, <span class="mono">permit ip any any</span>. Apply to <span class="mono">g0/0 in</span>, <span class="mono">s0/0/0 out</span> or <span class="mono">vty</span>. Standard ACLs go close to the destination, extended ones close to the source.</p>
                 <div class="list" id="ios-acls"></div>
                 <div class="list-actions">
                   <button class="button small" type="button" data-add="acls"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add access list</button>
@@ -687,7 +743,20 @@
               </div>
 
               <div class="ios-panel" data-section="read" hidden>
-                <p class="hint section-hint">On the device, run <span class="mono">show running-config</span>, press space until the end, then copy it and paste it here. Passwords saved with type 7 are decoded; secrets stored as a hash have to be typed again.</p>
+                <h4 class="import-title">Packet Tracer lab</h4>
+                <p class="hint section-hint" data-i18n>Open a saved <span class="mono">.pkt</span> file to bring in its routers and switches with their running configs, and the cables between them. You can also drop the file anywhere on the lab builder. The file is read on this device and never uploaded.</p>
+                <div class="list-actions">
+                  <label class="button small primary file-button">
+                    <input type="file" id="ios-pkt-file" accept=".pkt,.pka">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h6l2 2h8v10H4z"/></svg>
+                    <span>Open a .pkt file</span>
+                  </label>
+                  <label class="check small-check"><input type="checkbox" id="ios-pkt-add"><span>Add to this lab instead of replacing it</span></label>
+                </div>
+                <div class="paste-result" id="ios-pkt-msg" aria-live="polite"></div>
+
+                <h4 class="import-title">Running-config</h4>
+                <p class="hint section-hint" data-i18n>On the device, run <span class="mono">show running-config</span>, press space until the end, then copy it and paste it here. Passwords saved with type 7 are decoded; secrets stored as a hash have to be typed again.</p>
                 <label class="visually-hidden" for="ios-paste">Running configuration</label>
                 <textarea class="input mono paste-box" id="ios-paste" rows="10" spellcheck="false" placeholder="hostname R1&#10;!&#10;interface GigabitEthernet0/0&#10; ip address 192.168.10.1 255.255.255.0"></textarea>
                 <div class="list-actions">
@@ -774,7 +843,7 @@
             <div class="exercise-actions">
               <button class="button primary" type="submit" id="practice-check">Check answers</button>
               <button class="button" type="button" id="practice-next">New exercise</button>
-              <p class="hint"><span class="kbd">Enter</span> checks, then moves to the next exercise</p>
+              <p class="hint" data-i18n><span class="kbd">Enter</span> checks, then moves to the next exercise</p>
             </div>
           </form>
           <section class="steps practice-steps" id="practice-steps" hidden>

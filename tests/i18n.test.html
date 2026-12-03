@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<title>Italian interface checks</title>
+<!-- Serve the repo root and open /tests/i18n.test.html. The page is lang="it",
+     so i18n.js loads the Italian dictionary. It checks every entry, then runs
+     the lab builder's own tests and lists the messages they produce that the
+     dictionary can't translate. -->
+<pre id="summary">Running…</pre>
+<pre id="out" hidden></pre>
+<script type="module">
+import { t, tm, lang } from '../tools/subnet/i18n.js';
+import dict from '../tools/subnet/it.js';
+
+const problems = [];
+const slots = (text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
+const tags = (text) => [...text.matchAll(/<\/?([a-z][a-z0-9-]*)/gi)].map((m) => m[0].toLowerCase()).sort().join(',');
+for (const [key, value] of dict) {
+  if (typeof value !== 'string' || !value.trim()) problems.push(`empty: ${key}`);
+  // The Italian may leave a slot out ("il primo bit" for n = 1), never add one.
+  else if (!slots(value).split(',').every((s) => !s || slots(key).split(',').includes(s))) problems.push(`unknown slot: ${key} → ${value}`);
+  else if (tags(key) !== tags(value)) problems.push(`tags differ: ${key} → ${value}`);
+}
+
+const checks = [
+  ['lang', lang, 'it'],
+  ['unknown text kept', tm('zz unknown zz'), 'zz unknown zz'],
+  ['slots filled', t('zz {a} zz', { a: 1 }), 'zz 1 zz'],
+];
+for (const [name, got, want] of checks) if (got !== want) problems.push(`${name}: got ${got}, want ${want}`);
+
+// Every message the builder's tests make, through tm().
+const messages = new Set();
+const keep = (s) => { if (typeof s === 'string' && /[A-Za-z]{3}/.test(s)) messages.add(s); };
+function collect(result) {
+  if (!result || typeof result !== 'object') return result;
+  result.warnings?.forEach(keep);
+  result.general?.forEach(keep);
+  result.notes?.forEach((n) => keep(typeof n === 'string' ? n : n?.text));
+  result.links?.forEach((l) => l?.notes?.forEach((n) => keep(n?.text)));
+  if (result.devices instanceof Map) for (const list of result.devices.values()) list.forEach(keep);
+  if (Array.isArray(result)) for (const group of result) { keep(group?.title); group?.items?.forEach((i) => { keep(i.look); keep(i.title); }); }
+  return result;
+}
+const source = await (await fetch('ios.test.html')).text();
+let code = source.match(/<script type="module">([\s\S]*?)<\/script>/)[1]
+  .replace("import * as g from '../tools/subnet/iosgen.js';", "import * as g0 from '/tools/subnet/iosgen.js';\nconst g = new Proxy(g0, { get: (m, k) => typeof m[k] === 'function' ? (...a) => window.collect(m[k](...a)) : m[k] });")
+  .replace("import { parseRunningConfig, decodeType7 } from '../tools/subnet/iosparse.js';", "import { parseRunningConfig as p0, decodeType7 } from '/tools/subnet/iosparse.js';\nconst parseRunningConfig = (...a) => window.collect(p0(...a));")
+  .replaceAll("'../tools/subnet/", "'/tools/subnet/")
+  .replaceAll("'/tools/subnet/", `'${location.origin}/tools/subnet/`);
+window.collect = collect;
+const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+await import(url);
+
+const untranslated = [...messages].filter((m) => tm(m) === m);
+document.getElementById('summary').textContent =
+  `${dict.size} entries, ${problems.length} problems\n` +
+  `${messages.size} builder messages from the tests, ${untranslated.length} left in English\n\n` +
+  problems.map((p) => `PROBLEM ${p}`).join('\n') + (problems.length ? '\n\n' : '') +
+  untranslated.map((m) => `EN ${m}`).join('\n');
+window.i18nResults = { entries: dict.size, problems, messages: messages.size, untranslated };
+</script>

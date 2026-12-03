@@ -6,6 +6,7 @@
 <script type="module">
 import * as g from '../tools/subnet/iosgen.js';
 import { parseRunningConfig, decodeType7 } from '../tools/subnet/iosparse.js';
+import { md5crypt, matchesMd5 } from '../tools/subnet/md5crypt.js';
 
 const results = [];
 function eq(name, actual, expected) {
@@ -148,10 +149,10 @@ function lab(devices, links) {
 }
 const levels = (result) => result.links.map((l) => l.notes.map((n) => n.level).join(','));
 {
-  const r1 = device('router', { hostname: 'R1', interfaces: [iface({ name: 's0/0/0', v4: '10.0.0.1/30' })], ospf: true });
+  const r1 = device('router', { hostname: 'R1', interfaces: [iface({ name: 's0/0/0', v4: '10.0.0.1/30', clock: '64000' })], ospf: true });
   const r2 = device('router', { hostname: 'R2', interfaces: [iface({ name: 's0/0/0', v4: '10.0.0.2/30' })], ospf: true });
   const r3 = device('router', { hostname: 'R3', interfaces: [iface({ name: 's0/0/0', v4: '10.0.0.6/30' })], eigrp: true });
-  eq('matching serial link', levels(lab([r1, r2], [[r1, 's0/0/0', r2, 's0/0/0']])), ['ok,ok']);
+  eq('matching serial link', levels(lab([r1, r2], [[r1, 's0/0/0', r2, 's0/0/0']])), ['ok,ok,ok']);
   const bad = lab([r1, r3], [[r1, 's0/0/0', r3, 's0/0/0']]);
   ok('subnet mismatch', bad.links[0].notes.some((n) => n.level === 'bad' && n.text.includes('10.0.0.4/30')));
   const r4 = device('router', { hostname: 'R4', interfaces: [iface({ name: 's0/0/0', v4: '10.0.0.2/30' })], ospf: true, ospfArea: '1' });
@@ -296,8 +297,8 @@ end`;
   eq('read type', d.type, 'router');
   eq('read hostname', d.hostname, 'R1');
   eq('read console password', d.consolePassword, 'cisco');
-  eq('hashed secret left blank', d.enableSecret, '');
-  ok('hash note', notes.some((n) => n.includes('hash')));
+  eq('hash of cisco read back', d.enableSecret, 'cisco');
+  ok('broken hash noted', notes.some((n) => n.includes("admin's secret") && n.includes('hash')));
   eq('read interfaces', d.interfaces.map((i) => i.name), ['g0/0.10', 's0/0/0']);
   eq('read sub', [d.interfaces[0].v4, d.interfaces[0].v6, d.interfaces[0].ll, d.interfaces[0].nat, d.interfaces[0].dhcp, d.interfaces[0].v6mode], ['192.168.10.1/24', '2001:db8:acad:10::1/64', 'fe80::1', 'inside', true, 'stateless']);
   eq('read dhcp reserve', d.dhcpReserve, '10');
@@ -455,6 +456,144 @@ end`;
   // Round trip: the rebuilt config has the same lines.
   const again = build(d).text;
   for (const line of [' standby 10 ip 192.168.10.1', ' ip ospf network point-to-point', ' ip ospf 1 area 0', 'ip route 0.0.0.0 0.0.0.0 10.0.0.6 5']) ok(`round trip: ${line}`, has(again, line), again);
+}
+
+// Serial clock rate, tunnels, RIPng and local users
+{
+  const r1 = device('router', { hostname: 'R1', ripng: true, ripngName: 'cisco', interfaces: [
+    iface({ name: 's0/0/0', v4: '10.0.0.1/30', clock: '64000' }),
+    iface({ name: 'g0/0', v6: '2001:db8:1::1/64' }),
+    iface({ name: 'tunnel 0', v6: '3000::1/64', tunSrc: 's0/0/0', tunDst: '10.0.0.2', tunMode: 'ipv6ip' }),
+  ] });
+  const r2 = device('router', { hostname: 'R2', ripng: true, ripngName: 'cisco', interfaces: [
+    iface({ name: 's0/0/0', v4: '10.0.0.2/30' }),
+    iface({ name: 'tunnel 0', v6: '3000::2/64', tunSrc: '10.0.0.2', tunDst: '10.0.0.1', tunMode: 'ipv6ip' }),
+  ] });
+  const out = build(r1);
+  for (const line of ['ipv6 router rip cisco', ' clock rate 64000', 'interface Tunnel0', ' tunnel source Serial0/0/0', ' tunnel destination 10.0.0.2', ' tunnel mode ipv6ip', ' ipv6 rip cisco enable']) ok(`builds ${line.trim()}`, has(out.text, line), out.text);
+  eq('tunnel and serial build cleanly', out.warnings, []);
+  eq('tunnel 0 short name', g.shortInterface('Tunnel0'), 'tunnel 0');
+  const checked = lab([r1, r2], [[r1, 's0/0/0', r2, 's0/0/0']]);
+  ok('clock rate noted', checked.links[0].notes.some((n) => n.level === 'ok' && /Clock rate 64,000/.test(n.text)), JSON.stringify(checked.links[0].notes));
+  eq('matching tunnels: no device notes', [...checked.devices.values()].flat(), []);
+
+  ok('serial link without clock warned', (() => { const a = device('router', { hostname: 'A', interfaces: [iface({ name: 's0/0/0', v4: '10.0.0.1/30' })] }); const b = device('router', { hostname: 'B', interfaces: [iface({ name: 's0/0/0', v4: '10.0.0.2/30' })] }); return lab([a, b], [[a, 's0/0/0', b, 's0/0/0']]).links[0].notes.some((n) => n.level === 'bad' && /clock rate/.test(n.text)); })());
+  ok('clock rate off the list warned', build(device('router', { interfaces: [iface({ name: 's0/0/0', v4: '10.0.0.1/30', clock: '12345' })] })).warnings.some((w) => /clock rate is in bit\/s/.test(w)));
+  ok('clock rate on Ethernet warned', build(device('router', { interfaces: [iface({ name: 'g0/0', v4: '10.0.0.1/30', clock: '64000' })] })).warnings.some((w) => /only serial/.test(w)));
+  ok('6in4 tunnel with IPv4 warned', build(device('router', { interfaces: [iface({ name: 's0/0/0', v4: '10.0.0.1/30' }), iface({ name: 'tu0', v4: '172.16.255.1/30', tunSrc: 's0/0/0', tunDst: '10.0.0.2', tunMode: 'ipv6ip' })] })).warnings.some((w) => /carries only IPv6/.test(w)));
+  ok('tunnel without source warned', build(device('router', { interfaces: [iface({ name: 'tunnel 1', v4: '172.16.255.1/30', tunDst: '10.0.0.2' })] })).warnings.some((w) => /tunnel source/.test(w)));
+  const r2gre = { ...r2, interfaces: r2.interfaces.map((row) => (row.name === 'tunnel 0' ? { ...row, tunMode: 'gre' } : row)) };
+  ok('tunnel mode mismatch noted', [...lab([r1, r2gre], []).devices.values()].flat().some((n) => /same mode/.test(n)));
+  ok('cable into a tunnel refused', lab([r1, r2], [[r1, 'tunnel 0', r2, 's0/0/0']]).links[0].notes.some((n) => /is a tunnel/.test(n.text)));
+  const r2off = { ...r2, ripng: false };
+  ok('RIPng on one end only noted', lab([r1, r2off], [[r1, 'tunnel 0', r2off, 's0/0/0']]).links[0].notes.length > 0);
+
+  const users = build(device('router', { users: [{ name: 'operator', privilege: '15', secret: 'cisco12345' }, { name: 'guest', privilege: '', secret: 'guest123' }] }));
+  ok('user with privilege', has(users.text, 'username operator privilege 15 secret cisco12345'), users.text);
+  ok('user without privilege', has(users.text, 'username guest secret guest123'), users.text);
+  ok('user privilege range warned', build(device('router', { users: [{ name: 'x', privilege: '16', secret: 'abc' }] })).warnings.some((w) => /privilege goes from 0 to 15/.test(w)));
+  ok('duplicate SSH user warned', build(device('router', { ssh: true, sshUser: 'admin', sshSecret: 'x1', domain: 'a.b', users: [{ name: 'Admin', privilege: '', secret: 'y' }] })).warnings.some((w) => /already set as the SSH user/.test(w)));
+  ok('SSH happy with only local users', !build(device('router', { ssh: true, sshUser: '', sshSecret: '', domain: 'a.b', users: [{ name: 'op', privilege: '15', secret: 'cisco123' }] })).warnings.some((w) => /^SSH: set a username/.test(w)));
+
+  // Reading them back
+  const { device: back, notes } = parseRunningConfig(`hostname R1
+ipv6 unicast-routing
+username utente1 privilege 1 password 7 08701E1D5D
+username boss privilege 15 secret cisco
+interface Tunnel0
+ no ip address
+ mtu 1476
+ ipv6 address 3000::1/64
+ ipv6 rip cisco enable
+ tunnel source Serial0/0/0
+ tunnel destination 172.16.0.2
+ tunnel mode ipv6ip
+interface FastEthernet0/1
+ ipv6 address 2001:DB8:ACAD:2::1/64
+ ipv6 rip cisco enable
+interface FastEthernet0/0
+ ipv6 address 2001:DB8:ACAD:3::1/64
+interface Serial0/0/0
+ ip address 10.0.0.1 255.255.255.252
+ clock rate 2000000
+ipv6 router rip cisco
+line vty 0 4
+ login local
+ transport input ssh
+`);
+  eq('read: nothing left out', notes, []);
+  eq('read: RIPng', [back.ripng, back.ripngName, back.exclude], [true, 'cisco', 'f0/0']);
+  const tun = back.interfaces.find((r) => r.name === 'tunnel 0');
+  eq('read: tunnel', [tun?.v6, tun?.tunSrc, tun?.tunDst, tun?.tunMode], ['3000::1/64', 's0/0/0', '172.16.0.2', 'ipv6ip']);
+  eq('read: clock rate', back.interfaces.find((r) => r.name === 's0/0/0')?.clock, '2000000');
+  eq('read: SSH user and local users', [back.sshUser, back.users], ['utente1', [{ name: 'boss', privilege: '15', secret: 'cisco' }]]);
+}
+
+// Allowed passwords and type 5 (MD5) secrets
+{
+  const CISCO = '$1$mERr$hx5rVt7rPNoS4wqbXKX7m0';
+  const CLASS = '$1$mERr$9cTjUIEqNGurQiFU.ZeCi1';
+  eq('md5crypt cisco', md5crypt('cisco', 'mERr'), CISCO);
+  eq('md5crypt class', md5crypt('class', 'mERr'), CLASS);
+  eq('md5crypt long password', md5crypt('a-much-longer-password-than-16', 'saltsalt').length, 34);
+  ok('md5 match', matchesMd5(CLASS, 'class') && !matchesMd5(CLASS, 'cisco'));
+  ok('md5 malformed hash', !matchesMd5('$1$mERr$abc', 'cisco'));
+  const allowed = g.passwordList('cisco, class');
+  eq('allowed list', allowed, ['cisco', 'class']);
+  eq('allowed list empty', g.passwordList('  '), []);
+  ok('plain allowed', g.passwordAllowed('class', allowed) && !g.passwordAllowed('cisco123', allowed));
+  ok('hash allowed', g.passwordAllowed(`5 ${CISCO}`, allowed) && !g.passwordAllowed(`5 ${md5crypt('other', 'abcd')}`, allowed));
+
+  const other = md5crypt('other', 'abcd');
+  const r = device('router', {
+    enableSecret: `5 ${CLASS}`, consolePassword: 'cisco', vtyPassword: 'cisco123',
+    users: [{ name: 'boss', privilege: '15', secret: `5 ${other}` }],
+  });
+  const infos = [g.analyze(r)];
+  const flagged = g.checkLab({ devices: [r], links: [], allowedPasswords: 'cisco, class' }, infos).devices.get(r.id);
+  eq('rule flags the odd ones', flagged, [
+    'VTY password: "cisco123" isn\'t an allowed password. Use cisco or class.',
+    "User boss: the stored hash isn't cisco or class. Set it again with an allowed password.",
+  ]);
+  eq('no rule, no flags', g.checkLab({ devices: [r], links: [], allowedPasswords: '' }, infos).devices.get(r.id), []);
+  ok('three names listed', g.checkLab({ devices: [r], links: [], allowedPasswords: 'cisco class x' }, infos).devices.get(r.id)[0].endsWith('Use cisco, class or x.'));
+  ok('hashed secret writes as is', has(build(r).text, `enable secret 5 ${CLASS}`) && has(build(r).text, `username boss privilege 15 secret 5 ${other}`));
+  ok('hash skips length warning', !build(Object.assign(r, { minLength: '8' })).warnings.some((w) => /Enable secret|User boss/.test(w)));
+  ok('hash on a line password warned', build(device('router', { consolePassword: `5 ${CISCO}` })).warnings.some((w) => w.includes('only works as a secret')));
+
+  const text = `hostname R9
+enable secret 5 ${other}
+username boss privilege 15 secret 5 ${CLASS}
+line con 0
+ password 7 0822455D0A16
+ login
+end`;
+  const { device: back, notes } = parseRunningConfig(text);
+  eq('read: unknown hash kept', back.enableSecret, `5 ${other}`);
+  ok('read: kept hash noted', notes.some((n) => n.startsWith('The enable secret is stored as a hash of a password other than cisco or class')));
+  eq('read: user hash of class', back.users.map((u) => u.secret), ['class']);
+  eq('read: type 7 console', back.consolePassword, 'cisco');
+  eq('read: own guesses', parseRunningConfig(text, { passwords: ['other'] }).device.enableSecret, 'other');
+
+  // RADIUS, TACACS+ and Wi-Fi keys are outside the rule: only the login password is flagged.
+  const aaa = parseRunningConfig(`hostname R8
+enable secret cisco
+aaa new-model
+radius-server host 10.0.0.5 key radiuskey123
+radius server NPS
+ address ipv4 10.0.0.6 auth-port 1812 acct-port 1813
+ key otherradius
+tacacs-server host 10.0.0.7 key tacacskey
+dot11 ssid LAB
+ authentication key-management wpa
+ wpa-psk ascii 0 wifipass123
+line con 0
+ password wrong
+ login
+end`).device;
+  aaa.id = 'aaa';
+  const aaaFlags = g.checkLab({ devices: [aaa], links: [], allowedPasswords: 'cisco, class' }, [g.analyze(aaa)]).devices.get('aaa');
+  eq('radius and wifi keys exempt', aaaFlags, ['Console password: "wrong" isn\'t an allowed password. Use cisco or class.']);
 }
 
 let failedParse = false;
