@@ -305,7 +305,7 @@ end`;
   eq('read ssh', [d.ssh, d.sshUser, d.domain], [true, 'admin', 'its.local']);
   eq('read nat', [d.natMode, d.natAcl], ['interface', '1']);
   eq('read forward', d.forwards.map((f) => [f.proto, f.local, f.localPort, f.global, f.globalPort]), [['tcp', '192.168.10.10', '80', '', '80']]);
-  eq('read routes', d.routes, [{ dest: '0.0.0.0/0', via: '209.165.200.226' }]);
+  eq('read routes', d.routes, [{ dest: '0.0.0.0/0', via: '209.165.200.226', ad: '' }]);
   eq('read ospf', [d.ospf, d.ospfPid, d.routerId, d.passive, d.originate, d.exclude], [true, '1', '1.1.1.1', 'g0/0.10', true, 's0/0/0']);
   eq('nat acl dropped, others kept', d.acls.map((a) => [a.name, a.kind, a.apply]), [['101', 'extended', 's0/0/0 in']]);
   eq('read banner', d.banner, 'Authorized access only');
@@ -330,6 +330,133 @@ end`;
   eq('l3 interfaces', d.interfaces.map((i) => [i.name, i.v4, i.helper]), [['g0/1', '10.0.0.1/30', ''], ['vlan 10', '192.168.10.1/24', '10.0.0.2']]);
   eq('l3 eigrp', [d.eigrp, d.eigrpAs, d.exclude], [true, '10', '']);
 }
+// CCNA features: hardening and services
+{
+  const r = build(device('router', { enableSecret: 'class', consolePassword: 'cisco', minLength: '8', execTimeout: '5', logSync: true, loginBlock: true }));
+  const lines = r.text.split('\n');
+  ok('min-length before enable secret', lines.indexOf('security passwords min-length 8') < lines.indexOf('enable secret class') && lines.includes('security passwords min-length 8'));
+  ok('short password warned', r.warnings.some((w) => w.startsWith('Enable secret') && w.includes('8-character')));
+  ok('login block', has(r.text, 'login block-for 120 attempts 3 within 60'));
+  ok('console timeout and sync', has(r.text, ' exec-timeout 5 0') && has(r.text, ' logging synchronous'));
+}
+{
+  const r = build(device('router', { ntpServer: '192.168.99.10', syslogHost: '192.168.99.10', syslogLevel: 'warnings', timestamps: true, snmpRo: 'labro', lldp: true, noCdp: true }));
+  for (const line of ['ntp server 192.168.99.10', 'logging 192.168.99.10', 'logging trap warnings', 'service timestamps log datetime msec', 'snmp-server community labro RO', 'lldp run', 'no cdp run']) ok(`service: ${line}`, has(r.text, line), r.text);
+  ok('bad ntp warned', build(device('router', { ntpServer: 'nope' })).warnings.some((w) => w.startsWith('NTP server')));
+}
+
+// Switching: STP, port security, voice, snooping, DTP, VTP
+{
+  const s = device('switch', {
+    vlans: [{ id: '10', name: 'Data', ports: 'f0/1-10' }, { id: '150', name: 'Voice', ports: '' }],
+    trunk: 'g0/1', nonegotiate: true, voiceVlan: '150',
+    stpMode: 'rapid-pvst', stpRoot: '10', stpSecondary: '150', portfast: true, bpduguard: true,
+    portSecurity: true, psMax: '2', psSticky: true, psViolation: 'restrict',
+    snooping: true, dai: true, snoopRate: '10', snoopTrust: 'f0/24',
+    vtpMode: 'transparent', vtpDomain: 'LAB',
+  });
+  const r = build(s);
+  for (const line of ['spanning-tree mode rapid-pvst', 'spanning-tree vlan 10 root primary', 'spanning-tree vlan 150 root secondary',
+    ' spanning-tree portfast', ' spanning-tree bpduguard enable', ' switchport voice vlan 150',
+    ' switchport port-security', ' switchport port-security maximum 2', ' switchport port-security mac-address sticky', ' switchport port-security violation restrict',
+    'ip dhcp snooping', 'ip dhcp snooping vlan 10', 'no ip dhcp snooping information option', 'ip arp inspection vlan 10',
+    ' ip dhcp snooping limit rate 10', ' ip dhcp snooping trust', ' ip arp inspection trust', ' switchport nonegotiate',
+    'vtp domain LAB', 'vtp mode transparent']) ok(`switch: ${line}`, has(r.text, line), r.text);
+  eq('switch features warn-free', r.warnings, []);
+  const lines = r.text.split('\n');
+  ok('vtp before vlans', lines.indexOf('vtp mode transparent') < lines.indexOf('vlan 10'));
+  const trunkAt = lines.indexOf('interface range GigabitEthernet0/1');
+  ok('trunk is trusted', lines.slice(trunkAt, trunkAt + 8).includes(' ip dhcp snooping trust'));
+}
+{
+  const s = device('switch', { vlans: [{ id: '10', name: 'A', ports: 'f0/1-4' }], trunk: 'g0/1', portSecurity: true, psPorts: 'f0/1-2, g0/1' });
+  const r = build(s);
+  ok('port security on listed ports', has(r.text, 'interface range FastEthernet0/1 - 2'));
+  ok('port security trunk refused', r.warnings.some((w) => w.startsWith('Port security ports') && w.includes('g0/1')));
+  ok('bad priority warned', build(device('switch', { stpPriority: '5000' })).warnings.some((w) => w.startsWith('Bridge priority')));
+  ok('priority line', has(build(device('switch', { vlans: [{ id: '10', name: '', ports: '' }], stpPriority: '4096', stpPriorityVlans: '10' })).text, 'spanning-tree vlan 10 priority 4096'));
+  ok('dai needs snooping', build(device('switch', { vlans: [{ id: '10', name: '', ports: 'f0/1' }], dai: true })).warnings.some((w) => w.startsWith('ARP inspection')));
+  ok('voice needs two macs', build(device('switch', { vlans: [{ id: '10', name: '', ports: 'f0/1' }, { id: '20', name: '', ports: '' }], voiceVlan: '20', portSecurity: true })).warnings.some((w) => w.includes('at least 2')));
+}
+
+// HSRP, OSPF tuning and floating routes
+{
+  const r1 = device('router', {
+    hostname: 'R1',
+    interfaces: [iface({ name: 'g0/0', v4: '192.168.10.2/24', dhcp: true }), iface({ name: 'g0/1', v4: '10.0.0.1/30' })],
+    hsrp: [{ ...g.BLANK_ROW.hsrp, iface: 'g0/0', group: '10', vip: '192.168.10.1', priority: '150', preempt: true }],
+    ospf: true, ospfStyle: 'interface', ospfP2p: 'g0/1', ospfPriority: '255', ospfPriorityOn: 'g0/0', ospfRefBw: '1000',
+    routes: [{ dest: '0.0.0.0/0', via: '10.0.0.2', ad: '' }, { dest: '0.0.0.0/0', via: '10.0.0.6', ad: '5' }],
+  });
+  const r = build(r1);
+  for (const line of [' standby 10 ip 192.168.10.1', ' standby 10 priority 150', ' standby 10 preempt', ' default-router 192.168.10.1',
+    ' ip ospf network point-to-point', ' ip ospf priority 255', ' ip ospf 1 area 0', ' auto-cost reference-bandwidth 1000',
+    'ip route 0.0.0.0 0.0.0.0 10.0.0.6 5']) ok(`router: ${line}`, has(r.text, line), r.text);
+  ok('no network statements by interface', !r.text.includes(' network 192.168.10.0 0.0.0.255 area 0'));
+  ok('floating hop warned', r.warnings.some((w) => w.startsWith('Route 2') && w.includes('10.0.0.6')));
+  ok('vip outside subnet', build(device('router', { interfaces: [iface({ name: 'g0/0', v4: '192.168.10.2/24' })], hsrp: [{ ...g.BLANK_ROW.hsrp, iface: 'g0/0', vip: '10.1.1.1' }] })).warnings.some((w) => w.startsWith('HSRP 1')));
+  ok('bad distance', build(device('router', { routes: [{ dest: '0.0.0.0/0', via: 's0/0/0', ad: '300' }] })).warnings.some((w) => w.includes('administrative distance')));
+}
+{
+  // Two routers in one HSRP group, a switch using the real address as gateway.
+  const a = device('router', { hostname: 'R1', interfaces: [iface({ name: 'g0/0', v4: '192.168.10.2/24' })], hsrp: [{ ...g.BLANK_ROW.hsrp, iface: 'g0/0', group: '1', vip: '192.168.10.1', priority: '150', preempt: false }] });
+  const b = device('router', { hostname: 'R2', interfaces: [iface({ name: 'g0/0', v4: '192.168.10.3/24' })], hsrp: [{ ...g.BLANK_ROW.hsrp, iface: 'g0/0', group: '1', vip: '192.168.10.254' }] });
+  const s = device('switch', { hostname: 'S1', mgmtIp: '192.168.10.10/24', gateway: '192.168.10.2' });
+  const result = lab([a, b, s], []);
+  ok('hsrp vip mismatch', result.general.some((t) => t.includes('same virtual address')));
+  ok('hsrp no preempt', result.general.some((t) => t.includes('no preempt')));
+  ok('gateway should be vip', result.devices.get(s.id).some((t) => t.includes('virtual address 192.168.10.1')));
+  const s2 = device('switch', { hostname: 'S2', mgmtIp: '192.168.10.11/24', gateway: '192.168.10.1' });
+  ok('vip counts as gateway', lab([a, b, s2], []).devices.get(s2.id).length === 0);
+}
+{
+  // Link checks: OSPF network types, BPDU guard between switches, snooping toward the DHCP router, two roots.
+  const r1 = device('router', { hostname: 'R1', interfaces: [iface({ name: 'g0/1', v4: '10.0.0.1/30' })], ospf: true, ospfP2p: 'g0/1' });
+  const r2 = device('router', { hostname: 'R2', interfaces: [iface({ name: 'g0/1', v4: '10.0.0.2/30' })], ospf: true });
+  const ospfLink = lab([r1, r2], [[r1, 'g0/1', r2, 'g0/1']]);
+  ok('ospf type mismatch', ospfLink.links[0].notes.some((n) => n.level === 'bad' && n.text.includes('network type')));
+  const both = device('router', { hostname: 'R2', interfaces: [iface({ name: 'g0/1', v4: '10.0.0.2/30' })], ospf: true, ospfP2p: 'g0/1' });
+  ok('ospf p2p both ends', !lab([r1, both], [[r1, 'g0/1', both, 'g0/1']]).links[0].notes.some((n) => n.level === 'bad'));
+  const s1 = device('switch', { hostname: 'S1', vlans: [{ id: '10', name: '', ports: 'f0/1-24' }], bpduguard: true, portfast: true, stpRoot: '10' });
+  const s2 = device('switch', { hostname: 'S2', vlans: [{ id: '10', name: '', ports: 'f0/1-24' }], stpRoot: '10' });
+  const l2 = lab([s1, s2], [[s1, 'f0/24', s2, 'f0/24']]);
+  ok('bpdu guard on switch link', l2.links[0].notes.some((n) => n.level === 'bad' && n.text.includes('BPDU guard')));
+  ok('two root bridges', l2.general.some((t) => t.includes('both set as root primary')));
+  const router = device('router', { hostname: 'R1', interfaces: [iface({ name: 'g0/0', v4: '192.168.10.1/24', dhcp: true })] });
+  const snoop = device('switch', { hostname: 'S1', vlans: [{ id: '10', name: '', ports: 'f0/1-24' }], snooping: true });
+  ok('untrusted dhcp uplink', lab([router, snoop], [[router, 'g0/0', snoop, 'f0/24']]).links[0].notes.some((n) => n.text.includes('trusted')));
+  const trusted = device('switch', { hostname: 'S1', vlans: [{ id: '10', name: '', ports: 'f0/1-24' }], snooping: true, snoopTrust: 'f0/24' });
+  ok('trusted dhcp uplink', !lab([router, trusted], [[router, 'g0/0', trusted, 'f0/24']]).links[0].notes.some((n) => n.level === 'bad'));
+}
+{
+  const v = g.verifyCommands(g.analyze(device('switch', { vlans: [{ id: '10', name: '', ports: 'f0/1-2' }], stpRoot: '10', portSecurity: true, snooping: true })), { links: [] }, []);
+  const cmds = v.flatMap((grp) => grp.items.map((i) => i.cmd));
+  for (const cmd of ['show spanning-tree vlan 10', 'show port-security', 'show ip dhcp snooping', 'show cdp neighbors']) ok(`verify: ${cmd}`, cmds.includes(cmd), cmds.join(' | '));
+}
+
+// Reading the new commands back
+{
+  const ports = Array.from({ length: 24 }, (_, i) => `interface FastEthernet0/${i + 1}\n${i < 10 ? ' switchport access vlan 10\n switchport mode access\n switchport voice vlan 150\n switchport port-security\n switchport port-security maximum 2\n switchport port-security mac-address sticky\n switchport port-security mac-address sticky 0001.4321.ABCD\n spanning-tree portfast\n spanning-tree bpduguard enable\n ip dhcp snooping limit rate 10' : i === 23 ? ' ip dhcp snooping trust' : ''}\n!`).join('\n');
+  const text = `hostname S1\n!\nvtp domain LAB\nvtp mode transparent\n!\nspanning-tree mode rapid-pvst\nspanning-tree vlan 10 priority 24576\n!\nip dhcp snooping vlan 10\nno ip dhcp snooping information option\nip dhcp snooping\nip arp inspection vlan 10\n!\nvlan 10\n name Data\n!\nvlan 150\n name Voice\n!\n${ports}\ninterface GigabitEthernet0/1\n switchport mode trunk\n switchport nonegotiate\n ip dhcp snooping trust\n!\nntp server 192.168.99.10\nlogging 192.168.99.10\nlogging trap 4\nsnmp-server community labro RO\nlldp run\nno cdp run\nsecurity passwords min-length 8\nlogin block-for 120 attempts 3 within 60\n!\nline con 0\n exec-timeout 5 0\n logging synchronous\n!\nend`;
+  const { device: d, notes } = parseRunningConfig(text);
+  eq('read stp', [d.stpMode, d.stpRoot], ['rapid-pvst', '10']);
+  eq('read access features', [d.portfast, d.bpduguard, d.portSecurity, d.psPorts, d.psMax, d.psSticky, d.voiceVlan, d.voicePorts, d.snoopRate], [true, true, true, '', '2', true, '150', '', '10']);
+  eq('read snooping', [d.snooping, d.dai, d.snoopVlans, d.snoopTrust, d.nonegotiate], [true, true, '10', 'f0/24', true]);
+  eq('read services', [d.ntpServer, d.syslogHost, d.syslogLevel, d.snmpRo, d.lldp, d.noCdp], ['192.168.99.10', '192.168.99.10', 'warnings', 'labro', true, true]);
+  eq('read hardening', [d.minLength, d.loginBlock, d.execTimeout, d.logSync, d.vtpMode, d.vtpDomain], ['8', true, '5', true, 'transparent', 'LAB']);
+  ok('read leaves nothing unknown', !notes.some((n) => n.startsWith('Not covered')), notes.join(' '));
+}
+{
+  const text = 'hostname R1\n!\ninterface GigabitEthernet0/0\n ip address 192.168.10.2 255.255.255.0\n standby version 2\n standby 10 ip 192.168.10.1\n standby 10 priority 150\n standby 10 preempt\n ip ospf 1 area 0\n ip ospf priority 255\n!\ninterface GigabitEthernet0/1\n ip address 10.0.0.1 255.255.255.252\n ip ospf network point-to-point\n ip ospf 1 area 0\n!\nrouter ospf 1\n router-id 1.1.1.1\n auto-cost reference-bandwidth 1000\n!\nip route 0.0.0.0 0.0.0.0 10.0.0.6 5\n!\nend';
+  const { device: d } = parseRunningConfig(text);
+  eq('read hsrp', [d.hsrpV2, d.hsrp.map((h) => [h.iface, h.group, h.vip, h.priority, h.preempt])], [true, [['g0/0', '10', '192.168.10.1', '150', true]]]);
+  eq('read ospf tuning', [d.ospf, d.ospfStyle, d.ospfP2p, d.ospfPriority, d.ospfPriorityOn, d.ospfRefBw, d.exclude], [true, 'interface', 'g0/1', '255', 'g0/0', '1000', '']);
+  eq('read floating route', d.routes.map((r) => [r.dest, r.via, r.ad]), [['0.0.0.0/0', '10.0.0.6', '5']]);
+  // Round trip: the rebuilt config has the same lines.
+  const again = build(d).text;
+  for (const line of [' standby 10 ip 192.168.10.1', ' ip ospf network point-to-point', ' ip ospf 1 area 0', 'ip route 0.0.0.0 0.0.0.0 10.0.0.6 5']) ok(`round trip: ${line}`, has(again, line), again);
+}
+
 let failedParse = false;
 try { parseRunningConfig('just some words'); } catch { failedParse = true; }
 ok('non-config refused', failedParse);

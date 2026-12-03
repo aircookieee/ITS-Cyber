@@ -32,7 +32,8 @@ const LISTS = {
     noun: 'route',
     fields: [
       { key: 'dest', label: 'Destination', placeholder: '0.0.0.0/0', mono: true, wide: true },
-      { key: 'via', label: 'Next hop or exit interface', placeholder: '209.165.200.226', mono: true, wide: true },
+      { key: 'via', label: 'Next hop or exit interface', placeholder: '209.165.200.226', mono: true },
+      { key: 'ad', label: 'Distance', placeholder: '1', mono: true },
     ],
   },
   vlans: {
@@ -65,6 +66,17 @@ const LISTS = {
       { key: 'rules', label: 'Rules, one per line', type: 'textarea', full: true, mono: true, placeholder: 'deny tcp 192.168.10.0/24 any eq 80\npermit ip any any' },
     ],
   },
+  hsrp: {
+    container: '#ios-hsrp',
+    noun: 'HSRP group',
+    fields: [
+      { key: 'iface', label: 'Interface', placeholder: 'g0/0', mono: true },
+      { key: 'group', label: 'Group', placeholder: '1', mono: true },
+      { key: 'vip', label: 'Virtual address', placeholder: '192.168.10.254', mono: true },
+      { key: 'priority', label: 'Priority', placeholder: '100', mono: true },
+    ],
+    checks: [{ key: 'preempt', label: 'Preempt: take over again when it comes back' }],
+  },
   forwards: {
     container: '#ios-forwards',
     noun: 'port forward',
@@ -77,6 +89,55 @@ const LISTS = {
     ],
   },
 };
+
+const icon = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+const ROUTED = ['router', 'l3switch'];
+const SWITCHED = ['switch', 'l3switch'];
+const ALL = ['router', 'switch', 'l3switch'];
+// Each device's settings, in the order a lab usually configures them.
+const SECTIONS = [
+  { id: 'basics', nav: 'Basics', title: 'Basics', types: ALL, icon: icon('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>') },
+  { id: 'access', nav: 'Remote access', title: 'Remote access and hardening', types: ALL, icon: icon('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>') },
+  { id: 'interfaces', nav: 'Interfaces', title: 'Interfaces', types: ROUTED, icon: icon('<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7.5 11v2M12 11v2M16.5 11v2"/>') },
+  { id: 'vlans', nav: 'VLANs and trunks', title: 'VLANs and trunks', types: SWITCHED, icon: icon('<path d="M12 4l8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4M4 16l8 4 8-4"/>') },
+  { id: 'channels', nav: 'EtherChannel', title: 'EtherChannel', types: SWITCHED, icon: icon('<path d="M3 8h5c3.5 0 4.5 4 8 4h5M3 16h5c3.5 0 4.5-4 8-4"/>') },
+  { id: 'stp', nav: 'Spanning tree', title: 'Spanning tree', types: SWITCHED, icon: icon('<circle cx="12" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/><path d="M12 7v5M6 17v-5h12v5"/>') },
+  { id: 'l2sec', nav: 'Port security', title: 'Port security and DHCP snooping', types: SWITCHED, icon: icon('<path d="M12 3l7 3v5c0 4.5-3 7.8-7 10-4-2.2-7-5.5-7-10V6z"/>') },
+  { id: 'mgmt', nav: 'Management', title: 'Management address', types: ['switch'], icon: icon('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>') },
+  { id: 'dhcp', nav: 'DHCP', title: 'DHCP and DHCPv6', types: ROUTED, icon: icon('<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>') },
+  { id: 'routing', nav: 'Routing', title: 'Routing', types: ROUTED, icon: icon('<path d="M5 20V10a4 4 0 0 1 4-4h11M16 2l4 4-4 4"/>') },
+  { id: 'hsrp', nav: 'HSRP', title: 'HSRP gateway redundancy', types: ROUTED, icon: icon('<circle cx="9" cy="12" r="5"/><circle cx="15" cy="12" r="5"/>') },
+  { id: 'nat', nav: 'NAT', title: 'NAT and port forwarding', types: ['router'], icon: icon('<path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/>') },
+  { id: 'acls', nav: 'Access lists', title: 'Access lists', types: ROUTED, icon: icon('<path d="M4 5h16l-6 7v6l-4 2v-8z"/>') },
+  { id: 'services', nav: 'Services', title: 'NTP, logging and discovery', types: ALL, icon: icon('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>') },
+];
+const LAB_SECTIONS = [
+  { id: 'links', nav: 'Cabling', title: 'Cabling and checks', icon: icon('<circle cx="5" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><path d="M7 12h10"/>') },
+  { id: 'read', nav: 'Read a config', title: 'Read a running-config', icon: icon('<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>') },
+];
+const ALL_SECTIONS = [...SECTIONS, ...LAB_SECTIONS];
+
+// Which section a warning belongs to, so the sidebar can point at it.
+const WARNING_SECTIONS = [
+  [/^(Hostname|Enable secret|Console password|Banner)/, 'basics'],
+  [/^(SSH|VTY|Minimum password|Idle timeout)/, 'access'],
+  [/^(Port security|DHCP snooping|Trusted ports|ARP inspection)/, 'l2sec'],
+  [/^(VLAN|Native VLAN|Allowed VLANs|Trunk ports|Unused ports|Voice VLAN|Phone ports|VTP)/, 'vlans'],
+  [/^EtherChannel/, 'channels'],
+  [/^(Spanning tree|Root bridge|Backup root|Bridge priority)/, 'stp'],
+  [/^(Management VLAN|Switch address|Default gateway)/, 'mgmt'],
+  [/^(DHCP|IPv6 DNS|DNS server)/, 'dhcp'],
+  [/^(Route \d|OSPF|EIGRP|RIP|Routing|Router ID|Passive|Interfaces left|Share the default|Point-to-point)/, 'routing'],
+  [/^HSRP/, 'hsrp'],
+  [/^(NAT|Port forward)/, 'nat'],
+  [/^ACL/, 'acls'],
+  [/^(NTP|Syslog|SNMP)/, 'services'],
+];
+function sectionOf(text, type) {
+  for (const [re, id] of WARNING_SECTIONS) if (re.test(text)) return id;
+  if (/^(Interface \d|(g|f|s|e|lo|te|po)\d|vlan \d|\d+\.\d+\.\d+\.\d+ is used)/i.test(text)) return type === 'switch' ? (/^\d/.test(text) ? 'mgmt' : 'vlans') : 'interfaces';
+  return null;
+}
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const view = $('#view-ios');
@@ -95,6 +156,7 @@ function loadLab() {
       out.links = Array.isArray(out.links) ? out.links.map((row) => ({ ...BLANK_ROW.links, ...row })) : [];
       if (!out.devices.some((d) => d.id === out.selected)) out.selected = out.devices[0].id;
       out.wrap = out.wrap ?? true;
+      out.section = out.section || 'basics';
       return out;
     }
     if (saved.ios) {
@@ -103,10 +165,10 @@ function loadLab() {
       const device = normalizeDevice({ ...old, type: old.device === 'switch' ? 'switch' : 'router', id: newId(), dhcpReserve: '0' });
       delete device.device;
       delete device.wrap;
-      return { devices: [device], selected: device.id, links: [], wrap: old.wrap ?? true };
+      return { devices: [device], selected: device.id, links: [], wrap: old.wrap ?? true, section: 'basics' };
     }
   } catch { /* fall through to the example lab */ }
-  return defaultLab();
+  return { ...defaultLab(), section: 'basics' };
 }
 
 const current = () => lab.devices.find((d) => d.id === lab.selected) || lab.devices[0];
@@ -121,20 +183,85 @@ function nextName(type) {
 
 /* Rendering */
 
+const sectionsFor = (type) => SECTIONS.filter((sec) => sec.types.includes(type));
+const sectionInfo = (id) => ALL_SECTIONS.find((sec) => sec.id === id);
+
 function renderTabs(problems = new Map()) {
   const node = $('#ios-devices');
   node.innerHTML = lab.devices.map((d) => {
     const count = problems.get(d.id) || 0;
     const selected = d.id === lab.selected;
-    return `<button type="button" class="device-tab" role="tab" id="ios-tab-${d.id}" data-device-id="${d.id}" aria-selected="${selected}" tabindex="${selected ? 0 : -1}" aria-controls="ios-form">
-      <span class="tab-name mono">${esc(d.hostname.trim() || '(no name)')}</span>
+    const name = d.hostname.trim() || '(no name)';
+    return `<button type="button" class="device-tab" role="tab" id="ios-tab-${d.id}" data-device-id="${d.id}" aria-selected="${selected}" tabindex="${selected ? 0 : -1}" aria-controls="ios-form" title="${esc(`${name}, ${TYPES[d.type]}`)}">
+      <span class="tab-name mono">${esc(name)}</span>
       <span class="tab-type">${TYPES[d.type]}</span>
-      ${count ? `<span class="tab-warn" title="${count} warning${count > 1 ? 's' : ''}">${count}<span class="visually-hidden"> warning${count > 1 ? 's' : ''}</span></span>` : ''}
+      ${count ? `<span class="tab-warn">${count}<span class="visually-hidden"> warning${count > 1 ? 's' : ''}</span></span>` : ''}
     </button>`;
   }).join('');
   form.setAttribute('aria-labelledby', `ios-tab-${lab.selected}`);
   $('#ios-remove-device').disabled = lab.devices.length < 2;
 }
+
+function navButton(sec, counts) {
+  const count = counts.get(sec.id) || 0;
+  const current = sec.id === lab.section;
+  return `<button type="button" class="section-link" data-section="${sec.id}"${current ? ' aria-current="step"' : ''} title="${esc(sec.title)}${count ? ` (${count} warning${count > 1 ? 's' : ''})` : ''}">
+    ${sec.icon}<span class="section-name">${esc(sec.nav)}</span>${count ? `<span class="section-warn">${count}<span class="visually-hidden"> warning${count > 1 ? 's' : ''}</span></span>` : ''}
+  </button>`;
+}
+
+function renderNav(counts = new Map()) {
+  const device = current();
+  $('#ios-sections-label').textContent = `${device.hostname.trim() || 'Device'} settings`;
+  $('#ios-sections').innerHTML = sectionsFor(device.type).map((sec) => navButton(sec, counts)).join('');
+  $('#ios-lab-sections').innerHTML = LAB_SECTIONS.map((sec) => navButton(sec, counts)).join('');
+}
+
+// Keeps the current section's link in sight when the sidebar scrolls on its own.
+function revealInSidebar(el) {
+  const bar = el?.closest('.sidebar');
+  if (!bar || bar.scrollHeight <= bar.clientHeight + 1) return;
+  const r = el.getBoundingClientRect();
+  const b = bar.getBoundingClientRect();
+  // Before the page scrolls, part of the sidebar is still below the window.
+  const top = Math.max(b.top, 0) + 12;
+  const bottom = Math.min(b.bottom, window.innerHeight) - 12;
+  if (r.top < top) bar.scrollTop -= top - r.top;
+  else if (r.bottom > bottom) bar.scrollTop += r.bottom - bottom;
+}
+
+// Shows one section at a time, with the previous and next ones a click away.
+function showSection(id, { focus = false } = {}) {
+  const device = current();
+  const order = [...sectionsFor(device.type), ...LAB_SECTIONS];
+  if (!order.some((sec) => sec.id === id)) id = 'basics';
+  lab.section = id;
+  for (const panel of $$('.ios-panel', form)) panel.hidden = panel.dataset.section !== id;
+  const sec = sectionInfo(id);
+  $('#ios-section-title').textContent = sec.title;
+  const isLab = LAB_SECTIONS.includes(sec);
+  $('#ios-editor-device').textContent = isLab ? 'Whole lab' : `${device.hostname.trim() || '(no name)'} · ${TYPES[device.type]}`;
+  const index = order.indexOf(sec);
+  for (const [button, target] of [[$('#ios-prev'), order[index - 1]], [$('#ios-next'), order[index + 1]]]) {
+    button.hidden = !target;
+    if (target) {
+      button.dataset.goto = target.id;
+      $('span', button).textContent = target.nav;
+    }
+  }
+  for (const link of $$('.section-link')) {
+    if (link.dataset.section === id) link.setAttribute('aria-current', 'step');
+    else link.removeAttribute('aria-current');
+  }
+  if (!view.hidden) revealInSidebar($(`.section-link[data-section="${id}"]`));
+  if (focus) {
+    $('#ios-section-title').focus({ preventScroll: true });
+    const top = form.getBoundingClientRect().top;
+    if (top < 0 || top > window.innerHeight * 0.6) form.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+  save({ lab, ios: undefined });
+}
+
 
 function fieldHtml(kind, i, f, item) {
   const id = `ios-${kind}-${i}-${f.key}`;
@@ -196,6 +323,7 @@ function syncVisibility() {
   for (const el of $$('[data-when]', form)) {
     el.hidden = !el.dataset.when.split('|').some((cond) => {
       const m = cond.match(/^(\w+)(!?=)(\w+)$/);
+      if (cond.startsWith('!')) return !device[cond.slice(1)];
       if (!m) return Boolean(device[cond]);
       return m[2] === '=' ? device[m[1]] === m[3] : device[m[1]] !== m[3];
     });
@@ -207,6 +335,8 @@ function renderDevice() {
   syncVisibility();
   for (const kind of Object.keys(LISTS)) renderList(kind);
   $('#ios-import-msg').textContent = '';
+  renderNav();
+  showSection(lab.section);
 }
 
 function renderVerify(groups, hostname) {
@@ -239,6 +369,13 @@ function output() {
   list.innerHTML = warnings.map((w) => `<li>${esc(w)}</li>`).join('');
 
   const problems = new Map(infos.map((d) => [d.id, d.warnings.length + checks.devices.get(d.id).length]));
+  const counts = new Map();
+  for (const w of warnings) {
+    const id = sectionOf(w, info.type);
+    if (id) counts.set(id, (counts.get(id) || 0) + 1);
+  }
+  const badLinks = checks.links.filter((result) => result.notes.some((n) => n.level === 'bad')).length + checks.general.length;
+  if (badLinks) counts.set('links', badLinks);
   checks.links.forEach((result, i) => {
     for (const end of [lab.links[i].a, lab.links[i].b]) {
       if (problems.has(end) && result.notes.some((n) => n.level === 'bad')) problems.set(end, problems.get(end) + 1);
@@ -250,6 +387,7 @@ function output() {
   general.hidden = !checks.general.length;
   general.innerHTML = checks.general.map((w) => `<li>${esc(w)}</li>`).join('');
   renderTabs(problems);
+  renderNav(counts);
   save({ lab, ios: undefined });
 }
 
@@ -317,19 +455,34 @@ view.addEventListener('input', (event) => {
       device[key] = value;
       syncVisibility();
     }
-    if (key === 'hostname' || key === 'type') renderLinks();
+    if (key === 'hostname' || key === 'type') {
+      renderLinks();
+      if (key === 'hostname') $('#ios-editor-device').textContent = `${device.hostname.trim() || '(no name)'} · ${TYPES[device.type]}`;
+    }
   } else return;
   output();
 });
 
-view.addEventListener('click', (event) => {
+function onClick(event) {
   const add = event.target.closest('[data-add]');
   const remove = event.target.closest('[data-remove]');
   const tab = event.target.closest('[data-device-id]');
   const create = event.target.closest('[data-new]');
+  const goto = event.target.closest('[data-section], [data-goto]');
+  if (goto && (goto.classList.contains('section-link') || goto.dataset.goto)) {
+    showSection(goto.dataset.goto || goto.dataset.section, { focus: Boolean(goto.dataset.goto) || matchMedia('(max-width: 960px)').matches });
+    return;
+  }
   if (tab) {
     selectDevice(tab.dataset.deviceId);
+  } else if (event.target.closest('#ios-add-toggle')) {
+    const menu = $('#ios-add-menu');
+    menu.hidden = !menu.hidden;
+    $('#ios-add-toggle').setAttribute('aria-expanded', String(!menu.hidden));
+    if (!menu.hidden) $('button', menu).focus();
   } else if (create) {
+    $('#ios-add-menu').hidden = true;
+    $('#ios-add-toggle').setAttribute('aria-expanded', 'false');
     const type = create.dataset.new;
     const device = blankDevice(type, nextName(type));
     if (type === 'router') device.interfaces = [{ ...BLANK_ROW.interfaces, name: 'g0/0' }, { ...BLANK_ROW.interfaces, name: 'g0/1' }];
@@ -337,6 +490,7 @@ view.addEventListener('click', (event) => {
       device.vlans = [{ ...BLANK_ROW.vlans, id: '10' }];
       device.interfaces = [{ ...BLANK_ROW.interfaces, name: 'vlan 10' }];
     }
+    lab.section = 'basics';
     addDevice(device);
     $('#ios-hostname').focus();
     $('#ios-hostname').select();
@@ -364,14 +518,16 @@ view.addEventListener('click', (event) => {
     }
     output();
   }
-});
+}
+view.addEventListener('click', onClick);
+$('#ios-nav').addEventListener('click', onClick);
 
 $('#ios-devices').addEventListener('keydown', (event) => {
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
   const ids = lab.devices.map((d) => d.id);
   let i = ids.indexOf(lab.selected);
-  if (event.key === 'ArrowLeft') i = (i - 1 + ids.length) % ids.length;
-  if (event.key === 'ArrowRight') i = (i + 1) % ids.length;
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') i = (i - 1 + ids.length) % ids.length;
+  if (event.key === 'ArrowRight' || event.key === 'ArrowDown') i = (i + 1) % ids.length;
   if (event.key === 'Home') i = 0;
   if (event.key === 'End') i = ids.length - 1;
   event.preventDefault();
@@ -479,9 +635,15 @@ export function importFromVlsm(allocations) {
     v4: `${ip.format(a.first)}/${a.prefix}`,
     dhcp: a.prefix <= 29,
   }));
+  lab.section = 'interfaces';
   selectDevice(target.id);
   const missing = allocations.filter((a) => !a.iface).length;
   $('#ios-import-msg').textContent = `Imported ${allocations.length} subnets from VLSM into ${target.hostname}, each with its first host as the gateway.${missing ? ` Add interface names for ${missing} of them.` : ''}`;
+}
+
+// Called when the lab builder view opens.
+export function show() {
+  revealInSidebar($(`.section-link[data-section="${lab.section}"]`));
 }
 
 export function init({ vlsmAllocations } = {}) {

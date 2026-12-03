@@ -30,7 +30,25 @@ function selectView(name) {
   if (name === 'v6calc') v6view.show();
   if (name === 'prefixes') renderPrefixes();
   if (name === 'practice' && !exercise) newExercise();
+  if (name === 'ios') ios.show();
 }
+
+// The sidebar folds down to a rail of icons to give the views more room.
+const layout = $('.tool-layout');
+const sidebarToggle = $('#sidebar-toggle');
+function setSidebar(collapsed) {
+  layout.classList.toggle('sidebar-collapsed', collapsed);
+  sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
+  const label = collapsed ? 'Expand the sidebar' : 'Collapse the sidebar';
+  sidebarToggle.title = label;
+  $('.visually-hidden', sidebarToggle).textContent = label;
+}
+setSidebar(Boolean(saved.sidebarCollapsed));
+sidebarToggle.addEventListener('click', () => {
+  const collapsed = !layout.classList.contains('sidebar-collapsed');
+  setSidebar(collapsed);
+  save({ sidebarCollapsed: collapsed });
+});
 
 window.addEventListener('hashchange', () => {
   selectView(location.hash.slice(1));

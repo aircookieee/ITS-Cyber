@@ -17,11 +17,13 @@ export function decodeType7(hex) {
 
 const IGNORED = [
   /^version /, /^no service /, /^service (timestamps|config)/, /^boot-/, /^ip cef/, /^no ipv6 cef/, /^ipv6 cef/,
-  /^spanning-tree/, /^license /, /^ip classless/, /^ip flow-export/, /^ip http/, /^no ip http/, /^end$/,
-  /^Building configuration/, /^Current configuration/, /^Last configuration/, /^control-plane/, /^no cdp/, /^cdp /,
-  /^logging /, /^no logging/, /^ip ssh (time-out|authentication-retries)/, /^security /, /^login /, /^no ip routing/,
-  /^\S+[#>]/, /^interface Vlan1$/, /^vtp /, /^ntp /, /^clock /, /^memory-size/, /^redundancy/, /^ip subnet-zero/,
+  /^spanning-tree (extend|portfast|loopguard|backbonefast|uplinkfast)/, /^license /, /^ip classless/, /^ip flow-export/, /^ip http/, /^no ip http/, /^end$/,
+  /^Building configuration/, /^Current configuration/, /^Last configuration/, /^control-plane/, /^cdp /,
+  /^logging (console|buffered|monitor)/, /^no logging/, /^ip ssh (time-out|authentication-retries)/, /^no ip routing/,
+  /^\S+[#>]/, /^interface Vlan1$/, /^clock /, /^memory-size/, /^redundancy/, /^ip subnet-zero/,
+  /^no ip dhcp snooping information option/, /^vtp version/, /^ntp update-calendar/,
 ];
+const LOG_LEVELS = ['emergencies', 'alerts', 'critical', 'errors', 'warnings', 'notifications', 'informational', 'debugging'];
 
 function blocks(text) {
   const lines = String(text).replace(/\r/g, '').split('\n');
@@ -96,6 +98,10 @@ export function parseRunningConfig(text) {
   const routing = { ospfNets: [], eigrpNets: [], ripNets: [] };
   let natAcl = null;
   const unknown = new Set();
+  const portFlags = new Map();
+  const flag = (full, key, value = true) => { const f = portFlags.get(full) || {}; f[key] = value; portFlags.set(full, f); };
+  const stpPriorities = [];
+  const ospf = { p2p: [], priority: new Map(), byInterface: false };
   const isL2Port = (name) => type !== 'router' && /^(FastEthernet|GigabitEthernet|TenGigabitEthernet)/.test(name);
 
   for (const block of all) {
@@ -113,10 +119,32 @@ export function parseRunningConfig(text) {
       const at = t.findIndex((x) => x === 'secret' || x === 'password');
       if (at > 0) device.sshSecret = readPassword(t.slice(at + 1), `${t[1]}'s secret`, notes);
     } else if (/^crypto key/.test(head) || /^ip ssh version/.test(head)) { /* implied by SSH */ }
+    else if (/^security passwords min-length \d+/.test(head)) device.minLength = t[3];
+    else if (/^login block-for /.test(head)) device.loginBlock = true;
+    else if (/^service timestamps log/.test(head)) device.timestamps = true;
+    else if (t[0] === 'ntp' && t[1] === 'server' && t[2]) device.ntpServer = t[2];
+    else if (t[0] === 'logging' && t[1] === 'trap') device.syslogLevel = LOG_LEVELS[Number(t[2])] || t[2] || '';
+    else if (t[0] === 'logging' && (t[1] === 'host' ? /^\d/.test(t[2] || '') : /^\d/.test(t[1] || ''))) device.syslogHost = t[1] === 'host' ? t[2] : t[1];
+    else if (t[0] === 'snmp-server' && t[1] === 'community' && t[2]) device[(t[3] || 'ro').toLowerCase() === 'rw' ? 'snmpRw' : 'snmpRo'] = t[2];
+    else if (head === 'no cdp run') device.noCdp = true;
+    else if (head === 'lldp run') device.lldp = true;
+    else if (t[0] === 'vtp' && t[1] === 'mode') device.vtpMode = ['server', 'client', 'transparent'].includes(t[2]) ? (t[2] === 'server' ? '' : t[2]) : '';
+    else if (t[0] === 'vtp' && t[1] === 'domain') device.vtpDomain = t[2] || '';
+    else if (t[0] === 'spanning-tree' && t[1] === 'mode') device.stpMode = t[2] === 'rapid-pvst' ? 'rapid-pvst' : '';
+    else if (t[0] === 'spanning-tree' && t[1] === 'vlan') {
+      if (t[3] === 'root') device[t[4] === 'secondary' ? 'stpSecondary' : 'stpRoot'] = t[2];
+      else if (t[3] === 'priority') stpPriorities.push({ vlans: t[2], value: Number(t[4]) });
+    } else if (head === 'ip dhcp snooping') device.snooping = true;
+    else if (/^ip dhcp snooping vlan /.test(head)) device.snoopVlans = t[4];
+    else if (/^ip arp inspection vlan /.test(head)) { device.dai = true; if (!device.snoopVlans) device.snoopVlans = t[4]; }
     else if (/^line con/.test(head)) {
-      for (const c of children) if (c.startsWith('password ')) device.consolePassword = readPassword(c.split(/\s+/).slice(1), 'The console password', notes);
+      for (const c of children) {
+        if (c.startsWith('password ')) device.consolePassword = readPassword(c.split(/\s+/).slice(1), 'The console password', notes);
+        readLineExtras(c);
+      }
     } else if (/^line vty/.test(head)) {
       for (const c of children) {
+        readLineExtras(c);
         if (c.startsWith('password ')) device.vtyPassword = readPassword(c.split(/\s+/).slice(1), 'The VTY password', notes);
         if (/^transport input ssh/.test(c)) device.ssh = true;
         const cls = c.match(/^access-class (\S+) in/);
@@ -149,10 +177,10 @@ export function parseRunningConfig(text) {
     } else if (/^ip route /.test(head)) {
       try {
         const prefix = maskPrefix(t[3]);
-        device.routes.push({ dest: `${t[2]}/${prefix}`, via: /^\d/.test(t[4]) ? t[4] : shortInterface(t[4]) });
+        device.routes.push({ ...BLANK_ROW.routes, dest: `${t[2]}/${prefix}`, via: /^\d/.test(t[4]) ? t[4] : shortInterface(t[4]), ad: /^\d+$/.test(t[5] || '') ? t[5] : '' });
       } catch { unknown.add(head); }
     } else if (/^ipv6 route /.test(head)) {
-      device.routes.push({ dest: t[2].toLowerCase(), via: /^[A-Z]/.test(t[3]) ? shortInterface(t[3]) : t[3].toLowerCase() });
+      device.routes.push({ ...BLANK_ROW.routes, dest: t[2].toLowerCase(), via: /^[A-Z]/.test(t[3]) ? shortInterface(t[3]) : t[3].toLowerCase(), ad: /^\d+$/.test(t[4] || '') ? t[4] : '' });
     } else if (head === 'ipv6 unicast-routing' || head === 'ip routing') { /* set from interfaces */ }
     else if (/^router ospf/.test(head)) {
       device.ospf = true;
@@ -163,6 +191,7 @@ export function parseRunningConfig(text) {
         if (ct[0] === 'network') { routing.ospfNets.push({ network: ip.parseAddress(ct[1]), wildcard: ip.parseAddress(ct[2]) }); device.ospfArea = ct[4] ?? '0'; }
         if (ct[0] === 'passive-interface') addPassive(ct[1]);
         if (c.startsWith('default-information originate')) device.originate = true;
+        if (ct[0] === 'auto-cost' && ct[1] === 'reference-bandwidth') device.ospfRefBw = ct[2];
       }
     } else if (/^ipv6 router ospf/.test(head)) {
       device.ospf3 = true;
@@ -216,6 +245,12 @@ export function parseRunningConfig(text) {
     } else if (!IGNORED.some((re) => re.test(head))) unknown.add(head.length > 60 ? `${head.slice(0, 57)}…` : head);
   }
 
+  function readLineExtras(c) {
+    const timeout = c.match(/^exec-timeout (\d+)/);
+    if (timeout) device.execTimeout = timeout[1];
+    if (c === 'logging synchronous') device.logSync = true;
+  }
+
   function addPassive(name) {
     const short = shortInterface(name);
     const list = device.passive ? device.passive.split(/,\s*/) : [];
@@ -245,11 +280,31 @@ export function parseRunningConfig(text) {
       if (has(/^switchport mode trunk/)) readTrunkSettings(children);
       return;
     }
+    if (isL2Port(full) && has(/^ip dhcp snooping trust/) && !has(/^switchport mode trunk/)) flag(full, 'trusted');
     const routed = type === 'router' || /^(Vlan|Loopback)/.test(full) || has(/^no switchport/);
     if (!routed && isL2Port(full)) {
       if (has(/^switchport mode trunk/)) { trunk.push(full); readTrunkSettings(children); return; }
       const vlan = get(/^switchport access vlan (\d+)/)?.[1];
-      if (vlan) { if (!access.has(vlan)) access.set(vlan, []); access.get(vlan).push(full); return; }
+      if (vlan) {
+        if (!access.has(vlan)) access.set(vlan, []);
+        access.get(vlan).push(full);
+        if (has(/^spanning-tree portfast$/) || has(/^spanning-tree portfast edge$/)) flag(full, 'portfast');
+        if (has(/^spanning-tree bpduguard enable/)) flag(full, 'bpduguard');
+        if (has(/^switchport port-security$/)) {
+          flag(full, 'secure');
+          const max = get(/^switchport port-security maximum (\d+)/);
+          if (max) device.psMax = max[1];
+          device.psSticky = has(/^switchport port-security mac-address sticky$/);
+          const violation = get(/^switchport port-security violation (\S+)/);
+          device.psViolation = violation ? violation[1] : 'shutdown';
+        }
+        const voice = get(/^switchport voice vlan (\d+)/);
+        if (voice) flag(full, 'voice', voice[1]);
+        const rate = get(/^ip dhcp snooping limit rate (\d+)/);
+        if (rate) device.snoopRate = rate[1];
+        if (has(/^ip dhcp snooping trust/)) flag(full, 'trusted');
+        return;
+      }
       if (shutdown) unused.push(full);
       return;
     }
@@ -288,6 +343,30 @@ export function parseRunningConfig(text) {
     else if (has(/^ipv6 nd other-config-flag/)) row.v6mode = 'stateless';
     const ospf3 = get(/^ipv6 ospf (\d+) area (\S+)/);
     if (ospf3) device.ospfArea = ospf3[2];
+    const ospfIf = get(/^ip ospf (\d+) area (\S+)/);
+    if (ospfIf) {
+      device.ospf = true;
+      device.ospfPid = ospfIf[1];
+      device.ospfArea = ospfIf[2];
+      ospf.byInterface = true;
+      if (v4) ospf.covered = [...(ospf.covered || []), row.name];
+    }
+    if (has(/^ip ospf network point-to-point/)) ospf.p2p.push(row.name);
+    const priority = get(/^ip ospf priority (\d+)/);
+    if (priority) ospf.priority.set(row.name, priority[1]);
+    if (has(/^standby version 2/)) device.hsrpV2 = true;
+    const standby = new Map();
+    for (const c of children) {
+      const m = c.match(/^standby (?:(\d+) )?(ip|priority|preempt)\s*(\S*)/);
+      if (!m) continue;
+      const group = m[1] ?? '0';
+      const h = standby.get(group) || { ...BLANK_ROW.hsrp, iface: row.name, group, preempt: false };
+      if (m[2] === 'ip') h.vip = m[3];
+      if (m[2] === 'priority') h.priority = m[3] === '100' ? '' : m[3];
+      if (m[2] === 'preempt') h.preempt = true;
+      standby.set(group, h);
+    }
+    device.hsrp.push(...standby.values());
     device.interfaces.push(row);
   }
 
@@ -296,14 +375,53 @@ export function parseRunningConfig(text) {
     if (native) device.native = native[1];
     const allowed = children.map((c) => c.match(/^switchport trunk allowed vlan (\S+)/)).find(Boolean);
     if (allowed) device.allowed = allowed[1];
+    if (children.includes('switchport nonegotiate')) device.nonegotiate = true;
   }
 
   /* Put the pieces together. */
+  const accessPorts = [...access.values()].flat();
   for (const vlan of device.vlans) {
     if (access.has(vlan.id)) { vlan.ports = compactPorts(access.get(vlan.id)); access.delete(vlan.id); }
   }
   for (const [id, ports] of access) device.vlans.push({ ...BLANK_ROW.vlans, id, ports: compactPorts(ports) });
   device.vlans.sort((a, b) => Number(a.id) - Number(b.id));
+  // Access port settings: the builder puts them on every access port, or on a list.
+  const flagged = (key) => accessPorts.filter((p) => portFlags.get(p)?.[key]);
+  const allOrList = (key) => {
+    const ports = flagged(key);
+    return { any: ports.length > 0, list: ports.length === accessPorts.length ? '' : compactPorts(ports) };
+  };
+  for (const key of ['portfast', 'bpduguard']) {
+    const { any, list } = allOrList(key);
+    device[key] = any;
+    if (any && list) notes.push(`${key === 'portfast' ? 'PortFast' : 'BPDU guard'} was on ${list} only. The builder puts it on every access port.`);
+  }
+  const secure = allOrList('secure');
+  device.portSecurity = secure.any;
+  device.psPorts = secure.list;
+  const voices = flagged('voice');
+  if (voices.length) {
+    device.voiceVlan = portFlags.get(voices[0]).voice;
+    device.voicePorts = voices.length === accessPorts.length ? '' : compactPorts(voices);
+  }
+  const trusted = [...portFlags].filter(([, f]) => f.trusted).map(([p]) => p);
+  device.snoopTrust = compactPorts(trusted);
+  if (stpPriorities.length) {
+    for (const { vlans, value } of stpPriorities) {
+      if (value === 24576 && !device.stpRoot) device.stpRoot = vlans;
+      else if (value === 28672 && !device.stpSecondary) device.stpSecondary = vlans;
+      else if (!device.stpPriority) { device.stpPriority = String(value); device.stpPriorityVlans = vlans; }
+      else notes.push(`Spanning tree priority ${value} for VLAN ${vlans} was left out: the builder takes one priority setting.`);
+    }
+  }
+  if (ospf.byInterface) device.ospfStyle = 'interface';
+  device.ospfP2p = ospf.p2p.join(', ');
+  if (ospf.priority.size) {
+    const values = [...new Set(ospf.priority.values())];
+    device.ospfPriority = values[0];
+    device.ospfPriorityOn = [...ospf.priority].filter(([, v]) => v === values[0]).map(([n]) => n).join(', ');
+    if (values.length > 1) notes.push(`OSPF priorities differ between interfaces. The builder keeps priority ${values[0]} on ${device.ospfPriorityOn}.`);
+  }
   device.trunk = compactPorts(trunk);
   device.unused = compactPorts(unused);
   device.channels = [...channels.values()].map((ch) => ({ ...ch, ports: compactPorts(ch.ports) }));
@@ -334,7 +452,8 @@ export function parseRunningConfig(text) {
   const v4Rows = device.interfaces.filter((r) => r.v4 && r.v4 !== 'dhcp').map((r) => ({ r, ...ip.parseCidr(r.v4) }));
   const coveredBy = (nets, row) => nets.some(({ network, wildcard }) => ((row.address & ~(wildcard ?? 0)) >>> 0) === network);
   const leftOut = new Set();
-  if (device.ospf) for (const row of v4Rows) if (!coveredBy(routing.ospfNets, row)) leftOut.add(row.r.name);
+  if (device.ospf && ospf.byInterface) for (const row of v4Rows) { if (!(ospf.covered || []).includes(row.r.name)) leftOut.add(row.r.name); }
+  else if (device.ospf) for (const row of v4Rows) if (!coveredBy(routing.ospfNets, row)) leftOut.add(row.r.name);
   if (device.eigrp) {
     for (const row of v4Rows) {
       const nets = routing.eigrpNets.map((n) => ({ network: n.network, wildcard: n.wildcard ?? ip.wildcardOf(ip.addressClass(n.network).prefix ?? 32) }));

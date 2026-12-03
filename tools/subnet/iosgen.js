@@ -60,19 +60,65 @@ export function blankDevice(type = 'router', hostname = type === 'router' ? 'R1'
     mgmtVlan: '1',
     mgmtIp: '',
     gateway: '',
+    // Hardening
+    execTimeout: '',
+    minLength: '',
+    loginBlock: false,
+    logSync: false,
+    // Switching
+    nonegotiate: false,
+    voiceVlan: '',
+    voicePorts: '',
+    vtpMode: '',
+    vtpDomain: '',
+    stpMode: '',
+    stpRoot: '',
+    stpSecondary: '',
+    stpPriority: '',
+    stpPriorityVlans: '',
+    portfast: false,
+    bpduguard: false,
+    portSecurity: false,
+    psPorts: '',
+    psMax: '1',
+    psSticky: true,
+    psViolation: 'shutdown',
+    snooping: false,
+    snoopVlans: '',
+    snoopTrust: '',
+    snoopRate: '',
+    dai: false,
+    // HSRP and OSPF tuning
+    hsrp: [],
+    hsrpV2: false,
+    ospfStyle: 'network',
+    ospfP2p: '',
+    ospfPriority: '',
+    ospfPriorityOn: '',
+    ospfRefBw: '',
+    // Services
+    ntpServer: '',
+    syslogHost: '',
+    syslogLevel: '',
+    timestamps: false,
+    snmpRo: '',
+    snmpRw: '',
+    lldp: false,
+    noCdp: false,
   };
 }
 
 export const BLANK_ROW = {
   interfaces: { name: '', desc: '', v4: '', v6: '', ll: '', v6mode: 'slaac', nat: 'none', helper: '', dhcp: false },
-  routes: { dest: '', via: '' },
+  routes: { dest: '', via: '', ad: '' },
   vlans: { id: '', name: '', ports: '' },
   channels: { id: '', ports: '', protocol: 'lacp-active', mode: 'trunk', vlan: '' },
   acls: { name: '', kind: 'extended', rules: '', apply: '' },
   forwards: { proto: 'tcp', local: '', localPort: '', global: '', globalPort: '' },
+  hsrp: { iface: '', group: '1', vip: '', priority: '', preempt: true },
   links: { a: '', ai: '', b: '', bi: '' },
 };
-export const DEVICE_LISTS = ['interfaces', 'routes', 'vlans', 'channels', 'acls', 'forwards'];
+export const DEVICE_LISTS = ['interfaces', 'routes', 'vlans', 'channels', 'acls', 'forwards', 'hsrp'];
 
 // Fills in fields added since a device was saved.
 export function normalizeDevice(device) {
@@ -100,6 +146,8 @@ export function defaultLab() {
     ],
     dns: '8.8.8.8',
     natMode: 'interface',
+    execTimeout: '5',
+    logSync: true,
     acls: [{ name: 'ADMIN_ONLY', kind: 'standard', rules: 'remark Remote access from the management VLAN\npermit 192.168.99.0/24', apply: 'vty' }],
   });
   const s1 = blankDevice('switch', 'S1');
@@ -116,6 +164,12 @@ export function defaultLab() {
     mgmtVlan: '99',
     mgmtIp: '192.168.99.2/24',
     gateway: '192.168.99.1',
+    nonegotiate: true,
+    stpMode: 'rapid-pvst',
+    portfast: true,
+    bpduguard: true,
+    execTimeout: '5',
+    logSync: true,
   });
   return {
     devices: [r1, s1],
@@ -424,8 +478,21 @@ export function analyze(d) {
     else L.push(`hostname ${hostname}`);
   } else warn('Hostname: give the device a name, such as R1 or S1');
   if (d.noLookup) L.push('no ip domain-lookup');
-  for (const [key, label] of [['enableSecret', 'Enable secret'], ['consolePassword', 'Console password'], ['vtyPassword', 'VTY password'], ['sshSecret', 'SSH user secret']]) {
-    if (/\s/.test(d[key].trim())) warn(`${label}: spaces would become part of the password`);
+  let minLength = 0;
+  if (d.minLength.trim()) {
+    if (!isNumberIn(d.minLength, 1, 16)) warn('Minimum password length: a number from 1 to 16');
+    else {
+      minLength = Number(d.minLength.trim());
+      // Before the passwords, or IOS keeps the ones set earlier without checking them.
+      L.push(`security passwords min-length ${minLength}`);
+    }
+  }
+  const secrets = [['enableSecret', 'Enable secret'], ['consolePassword', 'Console password'], ['vtyPassword', 'VTY password'], ['sshSecret', 'SSH user secret']];
+  for (const [key, label] of secrets) {
+    const value = d[key].trim();
+    if (/\s/.test(value)) warn(`${label}: spaces would become part of the password`);
+    const used = key === 'sshSecret' ? d.ssh : key === 'vtyPassword' ? !d.ssh : true;
+    if (minLength && value && used && value.length < minLength) warn(`${label}: it is shorter than the ${minLength}-character minimum, so IOS rejects it`);
   }
   if (d.enableSecret.trim()) L.push(`enable secret ${d.enableSecret.trim()}`);
   if (d.encrypt) L.push('service password-encryption');
@@ -433,8 +500,49 @@ export function analyze(d) {
     const delimiter = d.banner.includes('#') ? '$' : '#';
     L.push(`banner motd ${delimiter}${d.banner.trim()}${delimiter}`);
   }
+  if (d.loginBlock) {
+    L.push('login block-for 120 attempts 3 within 60');
+    info.features.add('loginblock');
+  }
+  let execTimeout = '';
+  if (d.execTimeout.trim()) {
+    if (!isNumberIn(d.execTimeout, 0, 35791)) warn('Idle timeout: minutes, such as 5. 0 never logs out.');
+    else execTimeout = d.execTimeout.trim();
+  }
   L.push('!');
   if (isL3) L.push('ip routing', '!');
+
+  /* Services: NTP, syslog, SNMP, CDP and LLDP */
+  const serviceLines = [];
+  const hostAddress = (text, label) => {
+    try { return ip.format(ip.parseAddress(text)); } catch (error) { warn(`${label}: ${error.message}`); return null; }
+  };
+  if (d.ntpServer.trim()) {
+    const server = hostAddress(d.ntpServer, 'NTP server');
+    if (server) { serviceLines.push(`ntp server ${server}`); info.ntp = server; info.features.add('ntp'); }
+  }
+  if (d.timestamps) serviceLines.push('service timestamps log datetime msec');
+  if (d.syslogHost.trim()) {
+    const server = hostAddress(d.syslogHost, 'Syslog server');
+    if (server) {
+      serviceLines.push(`logging ${server}`);
+      if (d.syslogLevel) serviceLines.push(`logging trap ${d.syslogLevel}`);
+      info.syslog = server;
+      info.features.add('syslog');
+    }
+  } else if (d.syslogLevel) warn('Syslog: the level only applies once there is a syslog server');
+  for (const [key, mode] of [['snmpRo', 'ro'], ['snmpRw', 'rw']]) {
+    const community = d[key].trim();
+    if (!community) continue;
+    if (!/^[\w-]+$/.test(community)) { warn(`SNMP: the ${mode.toUpperCase()} community uses letters, digits, - and _`); continue; }
+    if (/^(public|private)$/i.test(community)) warn(`SNMP: ${community} is the first name anyone tries. Fine for a lab, not for a real network.`);
+    serviceLines.push(`snmp-server community ${community} ${mode.toUpperCase()}`);
+    info.features.add('snmp');
+  }
+  if (d.noCdp) serviceLines.push('no cdp run');
+  if (d.lldp) { serviceLines.push('lldp run'); info.features.add('lldp'); }
+  if (!d.noCdp) info.features.add('cdp');
+  if (serviceLines.length) L.push(...serviceLines, '!');
 
   /* Access lists: parsed first, because interfaces and VTY lines refer to them. */
   const aclApply = new Map();
@@ -500,7 +608,12 @@ export function analyze(d) {
   }
 
   /* Console and VTY lines */
-  if (d.consolePassword.trim()) L.push('line console 0', ` password ${d.consolePassword.trim()}`, ' login', ' exit', '!');
+  const lineExtras = execTimeout ? [` exec-timeout ${execTimeout} 0`] : [];
+  const consoleLines = [];
+  if (d.consolePassword.trim()) consoleLines.push(` password ${d.consolePassword.trim()}`, ' login');
+  consoleLines.push(...lineExtras);
+  if (d.logSync) consoleLines.push(' logging synchronous');
+  if (consoleLines.length) L.push('line console 0', ...consoleLines, ' exit', '!');
   const vty = isRouter ? '0 4' : '0 15';
   const vtyLines = [];
   if (vtyAcls.length > 1) warn(`VTY lines: only one ACL can filter them, but ${vtyAcls.join(' and ')} both say vty`);
@@ -517,10 +630,22 @@ export function analyze(d) {
     vtyLines.push(` password ${d.vtyPassword.trim()}`, ' login');
   }
   if (vtyAcls.length) vtyLines.push(` access-class ${vtyAcls[0]} in`);
+  if (vtyLines.length) vtyLines.push(...lineExtras);
   if (vtyLines.length) L.push(`line vty ${vty}`, ...vtyLines, ' exit', '!');
 
-  /* VLANs */
+  /* VTP, then VLANs */
   const vlanIds = [];
+  if (!isRouter && (d.vtpMode || d.vtpDomain.trim())) {
+    const domain = d.vtpDomain.trim();
+    if (domain && !/^\S{1,32}$/.test(domain)) warn('VTP domain: up to 32 characters, no spaces');
+    else if (domain) L.push(`vtp domain ${domain}`);
+    if (d.vtpMode) L.push(`vtp mode ${d.vtpMode}`);
+    if (d.vtpMode === 'client' && d.vlans.some((v) => v.id.trim() && v.id.trim() !== '1')) warn('VTP client: the switch can\'t create VLANs, so the vlan commands below fail. It learns them from the VTP server.');
+    if (d.vtpMode && d.vtpMode !== 'transparent' && !domain) warn('VTP: set a domain name, or server and client switches never share VLANs');
+    L.push('!');
+    info.vtp = { mode: d.vtpMode || 'server', domain };
+    info.features.add('vtp');
+  }
   if (!isRouter) {
     d.vlans.forEach((vlan, i) => {
       const id = vlan.id.trim();
@@ -536,6 +661,57 @@ export function analyze(d) {
       L.push(' exit');
     });
     if (vlanIds.length) { L.push('!'); info.features.add('vlan'); }
+  }
+
+  /* Spanning tree, DHCP snooping and ARP inspection (global part) */
+  const accessVlans = isRouter ? [] : d.vlans.filter((v) => vlanIds.includes(v.id.trim()) && v.ports.trim()).map((v) => v.id.trim());
+  info.stp = { mode: d.stpMode || 'pvst', root: new Set(), secondary: new Set(), priority: new Map() };
+  let snoopVlans = [];
+  if (!isRouter) {
+    const vlanList = (text, label) => {
+      const clean = String(text).replace(/\s+/g, '');
+      if (!clean) return [];
+      const set = expandVlanList(clean);
+      if (!set || [...set].some((v) => v < 1 || v > 4094)) { warn(`${label}: write VLANs as 10,20 or 10-20`); return null; }
+      const missing = [...set].filter((v) => !info.vlans.has(String(v)));
+      if (missing.length && missing.length <= 8) warn(`${label}: VLAN ${missing.join(', ')} ${missing.length > 1 ? 'aren\'t' : 'isn\'t'} in the VLAN list`);
+      return [...set];
+    };
+    const stpLines = [];
+    if (d.stpMode) stpLines.push(`spanning-tree mode ${d.stpMode}`);
+    const root = vlanList(d.stpRoot, 'Root bridge');
+    const secondary = vlanList(d.stpSecondary, 'Backup root bridge');
+    if (root?.length) { stpLines.push(`spanning-tree vlan ${d.stpRoot.replace(/\s+/g, '')} root primary`); root.forEach((v) => info.stp.root.add(String(v))); }
+    if (secondary?.length) { stpLines.push(`spanning-tree vlan ${d.stpSecondary.replace(/\s+/g, '')} root secondary`); secondary.forEach((v) => info.stp.secondary.add(String(v))); }
+    const both = (root || []).filter((v) => (secondary || []).includes(v));
+    if (both.length) warn(`Spanning tree: VLAN ${both.join(', ')} is set as both root and backup root. Pick one per switch.`);
+    const priorityText = d.stpPriority.trim();
+    if (priorityText || d.stpPriorityVlans.trim()) {
+      const vlans = vlanList(d.stpPriorityVlans || '1', 'Bridge priority VLANs');
+      if (!isNumberIn(priorityText, 0, 61440) || Number(priorityText) % 4096) warn('Bridge priority: a multiple of 4096 from 0 to 61440, such as 4096 or 24576');
+      else if (vlans?.length) {
+        stpLines.push(`spanning-tree vlan ${(d.stpPriorityVlans.trim() || '1').replace(/\s+/g, '')} priority ${priorityText}`);
+        vlans.forEach((v) => info.stp.priority.set(String(v), Number(priorityText)));
+        const clash = vlans.filter((v) => root?.includes(v) || secondary?.includes(v));
+        if (clash.length) warn(`Spanning tree: VLAN ${clash.join(', ')} has both a priority and root primary/secondary. The last command entered wins.`);
+      }
+    }
+    if (stpLines.length) { L.push(...stpLines, '!'); info.features.add('stp'); }
+
+    if (d.snooping || d.dai) {
+      if (d.dai && !d.snooping) warn('ARP inspection checks ARP replies against the DHCP snooping table, so turn on DHCP snooping too');
+      const list = d.snoopVlans.trim() ? vlanList(d.snoopVlans, 'DHCP snooping VLANs') : accessVlans.map(Number);
+      snoopVlans = list || [];
+      if (!snoopVlans.length) warn('DHCP snooping: no VLANs to protect. Give some VLANs access ports, or list the VLANs.');
+      const text = d.snoopVlans.trim() ? d.snoopVlans.replace(/\s+/g, '') : accessVlans.join(',');
+      if (d.snooping && snoopVlans.length) {
+        L.push('ip dhcp snooping', `ip dhcp snooping vlan ${text}`, 'no ip dhcp snooping information option');
+        info.features.add('snooping');
+      }
+      if (d.dai && snoopVlans.length) { L.push(`ip arp inspection vlan ${text}`); info.features.add('dai'); }
+      L.push('!');
+      info.snoopVlans = snoopVlans.map(String);
+    }
   }
 
   if (aclLines.length) L.push(...aclLines);
@@ -639,6 +815,56 @@ export function analyze(d) {
     info.features.add('ospf3');
   }
 
+  /* OSPF interface settings and HSRP, written inside each interface */
+  const inRouting = (item) => !info.excluded.has(portKey(item.full)) && !(item.sub && info.excluded.has(portKey(item.sub[1])));
+  const ospfByInterface = info.protocols.ospf && d.ospfStyle === 'interface';
+  const p2p = new Set(anyOspf ? portSet(d.ospfP2p, 'Point-to-point links', warn).map(portKey) : []);
+  let ospfPriority = null;
+  let priorityOn = null;
+  if (anyOspf && d.ospfPriority.trim()) {
+    if (!isNumberIn(d.ospfPriority, 0, 255)) warn('OSPF priority: a number from 0 (never DR) to 255');
+    else {
+      ospfPriority = d.ospfPriority.trim();
+      priorityOn = d.ospfPriorityOn.trim() ? new Set(portSet(d.ospfPriorityOn, 'OSPF priority interfaces', warn).map(portKey)) : null;
+    }
+  }
+  for (const key of [...p2p, ...(priorityOn || [])]) {
+    if (!ifaces.some((i) => portKey(i.full) === key)) warn(`OSPF: ${shortInterface(expandInterface(key) || key)} isn't in the interface list`);
+  }
+  const hsrpBy = new Map();
+  info.hsrp = [];
+  if (!isSwitch) {
+    const version = d.hsrpV2 ? 2 : 1;
+    d.hsrp.forEach((row, i) => {
+      if (!row.iface.trim() && !row.vip.trim()) return;
+      const full = expandInterface(row.iface);
+      const where = `HSRP ${i + 1}`;
+      const item = full && ifaces.find((it) => it.full === full);
+      if (!item) { warn(`${where}: ${row.iface.trim() || '(blank)'} isn't in the interface list`); return; }
+      if (!item.v4) { warn(`${where}: ${item.label} needs a fixed IPv4 address`); return; }
+      const group = row.group.trim() || '0';
+      if (!isNumberIn(group, 0, version === 2 ? 4095 : 255)) { warn(`${where}: the group number goes from 0 to ${version === 2 ? 4095 : 255}${version === 1 ? ' (4095 with version 2)' : ''}`); return; }
+      let vip;
+      try { vip = ip.parseAddress(row.vip); } catch (error) { warn(`${where}: the virtual address: ${error.message}`); return; }
+      if (!ip.contains(item.v4.network, item.v4.prefix, vip)) { warn(`${where}: ${ip.format(vip)} isn't in ${item.label}'s subnet ${net4(item.v4)}`); return; }
+      if (vip === item.v4.address) { warn(`${where}: the virtual address must differ from ${item.label}'s own address`); return; }
+      if (vip === item.v4.network || vip === item.v4.broadcast) { warn(`${where}: ${ip.format(vip)} is the network or broadcast address`); return; }
+      const priority = row.priority.trim();
+      if (priority && !isNumberIn(priority, 0, 255)) { warn(`${where}: priority goes from 0 to 255 (100 if left empty)`); return; }
+      const lines = [` standby ${group} ip ${ip.format(vip)}`];
+      if (priority) lines.push(` standby ${group} priority ${priority}`);
+      if (row.preempt) lines.push(` standby ${group} preempt`);
+      const list = hsrpBy.get(item.full) || [];
+      if (list.some((h) => h.group === group)) { warn(`${where}: ${item.label} has group ${group} twice`); return; }
+      list.push({ group, lines });
+      hsrpBy.set(item.full, list);
+      const entry = { iface: item.label, full: item.full, group, vip, priority: Number(priority || 100), preempt: row.preempt, network: item.v4.network, prefix: item.v4.prefix, own: item.v4.address };
+      info.hsrp.push(entry);
+      item.vip = vip;
+      info.features.add('hsrp');
+    });
+  }
+
   /* NAT roles, needed while writing interfaces */
   const natOn = isRouter && (d.natMode !== 'none' || d.forwards.some((f) => f.local.trim()));
   const declared = new Set(ifaces.map((i) => portKey(i.full)));
@@ -664,6 +890,15 @@ export function analyze(d) {
     if (item.v4) L.push(` ip address ${ip.format(item.v4.address)} ${ip.format(item.v4.mask)}`);
     if (item.dhcpClient) L.push(' ip address dhcp');
     if (item.helper !== undefined) L.push(` ip helper-address ${ip.format(item.helper)}`);
+    if (hsrpBy.has(full)) {
+      if (d.hsrpV2) L.push(' standby version 2');
+      for (const h of hsrpBy.get(full)) L.push(...h.lines);
+    }
+    if (anyOspf && (item.v4 || item.v6 || item.ll)) {
+      if (p2p.has(portKey(full))) { L.push(' ip ospf network point-to-point'); item.ospfNet = 'point-to-point'; }
+      if (ospfPriority !== null && (priorityOn ? priorityOn.has(portKey(full)) : inRouting(item))) { L.push(` ip ospf priority ${ospfPriority}`); item.ospfPriority = Number(ospfPriority); }
+    }
+    if (ospfByInterface && item.v4 && inRouting(item)) L.push(` ip ospf ${pid} area ${area}`);
     if (isRouter && entry.nat !== 'none' && natOn) L.push(` ip nat ${entry.nat}`);
     for (const apply of aclApply.get(portKey(full)) || []) {
       L.push(` ip access-group ${apply.name} ${apply.dir}`);
@@ -687,7 +922,7 @@ export function analyze(d) {
     if (!item.sub) L.push(' no shutdown');
     L.push(' exit', '!');
     if (item.sub) continue;
-    setPort(full, { role: item.svi ? 'svi' : 'routed', v4: item.v4, v6: item.v6, label: item.label, nat: entry.nat });
+    setPort(full, { role: item.svi ? 'svi' : 'routed', v4: item.v4, v6: item.v6, label: item.label, nat: entry.nat, ospfNet: item.ospfNet, ospfPriority: item.ospfPriority, vip: item.vip });
   }
   for (const [key, subs] of parents) {
     const existing = info.ports.get(key);
@@ -706,16 +941,72 @@ export function analyze(d) {
 
   /* Switch ports */
   if (!isRouter) {
+    // Voice VLAN, port security, PortFast, BPDU guard and the DHCP rate limit
+    // go on access ports. With no port list they go on every access port.
+    let voice = '';
+    if (d.voiceVlan.trim()) {
+      const id = d.voiceVlan.trim();
+      if (!isNumberIn(id, 1, 4094)) warn('Voice VLAN: IDs go from 1 to 4094');
+      else {
+        if (!info.vlans.has(id)) warn(`Voice VLAN ${id} isn't in the VLAN list`);
+        voice = id;
+      }
+    }
+    const psLines = [];
+    if (d.portSecurity) {
+      const max = (d.psMax || '').trim() || '1';
+      if (!isNumberIn(max, 1, 132)) warn('Port security: the MAC address limit goes from 1 to 132');
+      psLines.push(' switchport port-security');
+      if (isNumberIn(max, 2, 132)) psLines.push(` switchport port-security maximum ${max}`);
+      if (d.psSticky) psLines.push(' switchport port-security mac-address sticky');
+      const violation = ['restrict', 'protect'].includes(d.psViolation) ? d.psViolation : 'shutdown';
+      if (violation !== 'shutdown') psLines.push(` switchport port-security violation ${violation}`);
+      info.portSecurity = { max: Number(max) || 1, sticky: d.psSticky, violation };
+      if (voice && (Number(max) || 1) < 2) warn('Port security: a phone and its PC are two MAC addresses on one port. Allow at least 2, or the port shuts down when both talk.');
+    }
+    let rateLine = '';
+    if (d.snooping && d.snoopRate.trim()) {
+      if (!isNumberIn(d.snoopRate, 1, 2048)) warn('DHCP snooping rate: packets per second, such as 10');
+      else rateLine = ` ip dhcp snooping limit rate ${d.snoopRate.trim()}`;
+    }
+    const everyAccess = [];
+    if (voice && !d.voicePorts.trim()) everyAccess.push(` switchport voice vlan ${voice}`);
+    if (psLines.length && !d.psPorts.trim()) everyAccess.push(...psLines);
+    if (d.portfast) everyAccess.push(' spanning-tree portfast');
+    if (d.bpduguard) everyAccess.push(' spanning-tree bpduguard enable');
+    if (rateLine) everyAccess.push(rateLine);
+    const accessFlags = {
+      voice: voice && !d.voicePorts.trim() ? voice : undefined,
+      secure: psLines.length > 0 && !d.psPorts.trim(),
+      portfast: d.portfast,
+      bpduguard: d.bpduguard,
+    };
     for (const vlan of d.vlans) {
       const id = vlan.id.trim();
       if (!vlanIds.includes(id) || !vlan.ports.trim()) continue;
       try {
-        L.push(`interface range ${expandRange(vlan.ports)}`, ' switchport mode access', ` switchport access vlan ${id}`, ' exit', '!');
-        for (const port of listPorts(vlan.ports)) setPort(port, { role: 'access', vlan: id });
+        L.push(`interface range ${expandRange(vlan.ports)}`, ' switchport mode access', ` switchport access vlan ${id}`, ...everyAccess, ' exit', '!');
+        for (const port of listPorts(vlan.ports)) setPort(port, { role: 'access', vlan: id, ...accessFlags });
       } catch (error) {
         warn(`VLAN ${id}: ${error.message}`);
       }
     }
+    // Settings for a list of access ports only.
+    const onAccessPorts = (text, label, lines, flags) => {
+      const ports = portSet(text, label, warn);
+      const ok = ports.filter((p) => info.ports.get(portKey(p))?.role === 'access');
+      const other = ports.filter((p) => !ok.includes(p));
+      if (other.length) warn(`${label}: ${compactPorts(other)} ${other.length > 1 ? 'aren\'t access ports' : 'isn\'t an access port'}. Give ${other.length > 1 ? 'them' : 'it'} a VLAN first.`);
+      if (!ok.length) return;
+      L.push(`interface range ${expandRange(compactPorts(ok))}`, ...lines, ' exit', '!');
+      for (const port of ok) setPort(port, { ...info.ports.get(portKey(port)), ...flags });
+    };
+    if (voice && d.voicePorts.trim()) onAccessPorts(d.voicePorts, 'Phone ports', [` switchport voice vlan ${voice}`], { voice });
+    if (psLines.length && d.psPorts.trim()) onAccessPorts(d.psPorts, 'Port security ports', psLines, { secure: true });
+    if (voice) info.features.add('voice');
+    if (psLines.length) info.features.add('portsec');
+    if (d.portfast || d.bpduguard) info.features.add('portfast');
+
     const native = (d.native || '').trim();
     const trunkLines = [];
     if (is3560) trunkLines.push(' switchport trunk encapsulation dot1q');
@@ -731,10 +1022,25 @@ export function analyze(d) {
       if (!/^\d+(-\d+)?(,\d+(-\d+)?)*$/.test(info.allowed.replace(/\s+/g, ''))) warn('Allowed VLANs: write them as 10,20,99 or 10-20');
       else trunkLines.push(` switchport trunk allowed vlan ${info.allowed.replace(/\s+/g, '')}`);
     }
+    if (d.nonegotiate) { trunkLines.push(' switchport nonegotiate'); info.features.add('nonegotiate'); }
+    // Uplinks are trusted: the DHCP server and the gateway sit behind them.
+    const trustLines = [];
+    if (info.features.has('snooping')) trustLines.push(' ip dhcp snooping trust');
+    if (info.features.has('dai')) trustLines.push(' ip arp inspection trust');
+    trunkLines.push(...trustLines);
+    if (d.snoopTrust.trim() && trustLines.length) {
+      const ports = portSet(d.snoopTrust, 'Trusted ports', warn);
+      if (ports.length) {
+        try {
+          L.push(`interface range ${expandRange(compactPorts(ports))}`, ...trustLines, ' exit', '!');
+          for (const port of ports) { const key = portKey(port); if (info.ports.has(key)) info.ports.get(key).trusted = true; }
+        } catch (error) { warn(`Trusted ports: ${error.message}`); }
+      }
+    }
     if (d.trunk.trim()) {
       try {
         L.push(`interface range ${expandRange(d.trunk)}`, ...trunkLines, ' exit', '!');
-        for (const port of listPorts(d.trunk)) setPort(port, { role: 'trunk' });
+        for (const port of listPorts(d.trunk)) setPort(port, { role: 'trunk', trusted: trustLines.length > 0, nonegotiate: d.nonegotiate });
         info.features.add('trunk');
       } catch (error) {
         warn(`Trunk ports: ${error.message}`);
@@ -830,7 +1136,8 @@ export function analyze(d) {
         if (reserve >= item.v4.usable) warn(`${item.label}: reserving ${reserve} addresses leaves none for DHCP clients in a /${item.v4.prefix}`);
       }
       if (reserve === 0 || address < first || address > end) L.push(`ip dhcp excluded-address ${ip.format(address)}`);
-      L.push(`ip dhcp pool ${name}`, ` network ${ip.format(network)} ${ip.format(mask)}`, ` default-router ${ip.format(address)}`);
+      // With HSRP, hosts use the virtual address so the gateway survives a router failing.
+      L.push(`ip dhcp pool ${name}`, ` network ${ip.format(network)} ${ip.format(mask)}`, ` default-router ${ip.format(item.vip ?? address)}`);
       if (dns) L.push(` dns-server ${dns}`);
       if (domainName) L.push(` domain-name ${domainName}`);
       L.push(' exit', '!');
@@ -941,6 +1248,9 @@ export function analyze(d) {
       if (!via) { warn(`${where}: add a next hop address or an exit interface`); return; }
       if (!dest) { warn(`${where}: add the destination network, such as 0.0.0.0/0`); return; }
       const isV6 = dest.includes(':');
+      const ad = String(route.ad ?? '').trim();
+      if (ad && !isNumberIn(ad, 1, 255)) { warn(`${where}: the administrative distance goes from 1 to 255`); return; }
+      const adText = ad ? ` ${ad}` : '';
       let hop = expandInterface(via);
       let hopAddress = null;
       if (!hop) {
@@ -961,8 +1271,8 @@ export function analyze(d) {
             && !ifaces.some((it) => it.v6 && v6.network(hopAddress, it.v6.prefix) === v6.network(it.v6.address, it.v6.prefix))) {
             warn(`${where}: next hop ${hop} isn't in a subnet of any interface here`);
           }
-          L.push(`ipv6 route ${v6.compress(net)}/${prefix} ${hop}`);
-          info.routes.push({ v6: true, dest: `${v6.compress(net)}/${prefix}`, via: hop, viaAddress: hopAddress, isDefault: prefix === 0 });
+          L.push(`ipv6 route ${v6.compress(net)}/${prefix} ${hop}${adText}`);
+          info.routes.push({ v6: true, dest: `${v6.compress(net)}/${prefix}`, via: hop, viaAddress: hopAddress, isDefault: prefix === 0, ad: Number(ad || 1) });
         } else {
           const { address, prefix } = ip.parseCidr(dest, { requirePrefix: true });
           const net = ip.network(address, prefix);
@@ -970,8 +1280,8 @@ export function analyze(d) {
           if (hopAddress !== null && !ifaces.some((it) => it.v4 && ip.contains(it.v4.network, it.v4.prefix, hopAddress))) {
             warn(`${where}: next hop ${hop} isn't in a subnet of any interface here, so the route can't be used`);
           }
-          L.push(`ip route ${ip.format(net)} ${ip.format(ip.maskOf(prefix))} ${hop}`);
-          info.routes.push({ v6: false, dest: `${ip.format(net)}/${prefix}`, via: hop, viaAddress: hopAddress, isDefault: prefix === 0 });
+          L.push(`ip route ${ip.format(net)} ${ip.format(ip.maskOf(prefix))} ${hop}${adText}`);
+          info.routes.push({ v6: false, dest: `${ip.format(net)}/${prefix}`, via: hop, viaAddress: hopAddress, isDefault: prefix === 0, ad: Number(ad || 1) });
         }
         info.features.add('static');
       } catch (error) {
@@ -996,7 +1306,11 @@ export function analyze(d) {
     if (info.protocols.ospf) {
       L.push(`router ospf ${pid}`);
       if (routerId) L.push(` router-id ${routerId}`);
-      for (const item of advertised) L.push(` network ${ip.format(item.v4.network)} ${ip.format(item.v4.wildcard)} area ${area}`);
+      if (!ospfByInterface) for (const item of advertised) L.push(` network ${ip.format(item.v4.network)} ${ip.format(item.v4.wildcard)} area ${area}`);
+      if (d.ospfRefBw.trim()) {
+        if (!isNumberIn(d.ospfRefBw, 1, 4294967)) warn('OSPF reference bandwidth: in Mbit/s, such as 1000 so a gigabit link costs 1');
+        else L.push(` auto-cost reference-bandwidth ${d.ospfRefBw.trim()}`);
+      }
       for (const name of passiveNames) L.push(` passive-interface ${name}`);
       if (d.originate && hasDefault4) L.push(' default-information originate');
       L.push(' exit', '!');
@@ -1148,6 +1462,12 @@ export function checkLab(lab, infos) {
           else good(`${otherA} on both ends`);
         }
       }
+      if (pa.some((p) => p.startsWith('OSPF')) && pb.some((p) => p.startsWith('OSPF'))) {
+        const typeOf = (port) => port.ospfNet || (/^Serial/.test(port.name) ? 'point-to-point' : 'broadcast');
+        if (typeOf(a) !== typeOf(b)) bad(`OSPF network type: ${end(A, a)} is ${typeOf(a)} but ${end(B, b)} is ${typeOf(b)}. They can reach FULL but routes go missing. Use the same type on both ends.`);
+        else if (typeOf(a) === 'broadcast' && a.ospfPriority === 0 && b.ospfPriority === 0) bad('OSPF priority is 0 on both ends, so neither can be the DR and no adjacency forms');
+        else if (typeOf(a) === 'point-to-point' && a.ospfNet) good('OSPF point-to-point: no DR election on this link');
+      }
       if (A.nat && B.nat && a.nat === 'outside' && b.nat === 'outside') good('NAT outside on both ends');
     } else if ((a.role === 'parent' || l3(a)) && l2(b) || (b.role === 'parent' || l3(b)) && l2(a)) {
       const [R, r, S, s] = l2(b) ? [A, a, B, b] : [B, b, A, a];
@@ -1173,6 +1493,10 @@ export function checkLab(lab, infos) {
           bad(`${S.hostname}'s management address ${ip.format(S.mgmt.v4.address)} isn't in ${R.hostname} ${r.label}'s subnet ${net4(r.v4)}`);
         } else good(`${R.hostname} ${r.label} is the gateway for VLAN ${vlan} on ${S.hostname}`);
       }
+      if (S.features.has('snooping') && (R.pools.length || R.helpers.length) && !s.trusted && !isTrunk(S, s)) {
+        bad(`${S.hostname} runs DHCP snooping and ${end(S, s)} isn't trusted, so the DHCP replies from ${R.hostname} are dropped. Add it to the trusted ports.`);
+      }
+      if (s.bpduguard || s.secure) bad(`${end(S, s)} faces a router, but has ${s.bpduguard ? 'BPDU guard' : 'port security'}. That's meant for ports with PCs on them.`);
     } else if (l2(a) && l2(b)) {
       if (a.role === 'channel' || b.role === 'channel') {
         if (a.role !== 'channel' || b.role !== 'channel') {
@@ -1198,6 +1522,12 @@ export function checkLab(lab, infos) {
       } else if (vlanOf(a) !== vlanOf(b)) {
         bad(`${end(A, a)} is in VLAN ${vlanOf(a)} but ${end(B, b)} is in VLAN ${vlanOf(b)}. The two VLANs get merged.`);
       } else if (!notes.length) good(`Access link in VLAN ${vlanOf(a)}`);
+      for (const [info, port, other] of [[A, a, B], [B, b, A]]) {
+        if (port.role !== 'access') continue;
+        if (port.bpduguard) bad(`${end(info, port)} has BPDU guard, so it shuts down as soon as ${other.hostname} sends BPDUs. Keep BPDU guard to ports with PCs.`);
+        else if (port.portfast) bad(`${end(info, port)} has PortFast, which skips the loop check. It's meant for ports with PCs, not links to another switch.`);
+        if (port.secure) bad(`${end(info, port)} has port security, but every host behind ${other.hostname} shows up on it and goes over the MAC limit`);
+      }
     } else {
       notes.push({ level: 'idle', text: 'Nothing to compare on this link yet' });
     }
@@ -1224,11 +1554,38 @@ export function checkLab(lab, infos) {
       owners.set(key, { info, iface: entry.iface });
     }
   }
+  // HSRP: routers in one group share its virtual address.
+  const vips = new Map();
+  const groups = new Map();
+  for (const info of infos) {
+    for (const h of info.hsrp || []) {
+      vips.set(h.vip, { info, h });
+      const key = `${h.network}/${h.prefix}|${h.group}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({ info, h });
+    }
+  }
+  for (const members of groups.values()) {
+    if (members.length < 2) continue;
+    const addresses = new Set(members.map((m) => m.h.vip));
+    const label = `HSRP group ${members[0].h.group} in ${ip.format(members[0].h.network)}/${members[0].h.prefix}`;
+    if (addresses.size > 1) general.push(`${label}: ${members.map((m) => `${m.info.hostname} uses ${ip.format(m.h.vip)}`).join(', ')}. Every router in a group needs the same virtual address.`);
+    const top = Math.max(...members.map((m) => m.h.priority));
+    const leaders = members.filter((m) => m.h.priority === top);
+    if (leaders.length === 1 && !leaders[0].h.preempt && members.length > 1) general.push(`${label}: ${leaders[0].info.hostname} has the highest priority but no preempt, so it only becomes active if it boots first or the other router fails`);
+  }
+  // Spanning tree: one root per VLAN.
+  const roots = new Map();
+  for (const info of infos) for (const vlan of info.stp?.root || []) roots.set(vlan, [...(roots.get(vlan) || []), info.hostname]);
+  for (const [vlan, names] of roots) if (names.length > 1) general.push(`VLAN ${vlan}: ${names.join(' and ')} are both set as root primary. Make one of them root secondary.`);
+
   const hasL3 = infos.some((info) => info.type !== 'switch');
   for (const info of infos) {
     if (info.gateway !== null && info.gateway !== undefined && hasL3) {
       const owner = owners.get(info.gateway);
-      if (!owner) deviceNotes.get(info.id).push(`Default gateway ${ip.format(info.gateway)} isn't configured on any device in this lab`);
+      if (!owner && !vips.has(info.gateway)) deviceNotes.get(info.id).push(`Default gateway ${ip.format(info.gateway)} isn't configured on any device in this lab`);
+      const standby = owner && (owner.info.hsrp || []).find((h) => h.own === info.gateway);
+      if (standby) deviceNotes.get(info.id).push(`Default gateway: ${owner.info.hostname} runs HSRP here. Use the virtual address ${ip.format(standby.vip)} so the gateway survives a router failing.`);
     }
     for (const helper of info.helpers) {
       const owner = owners.get(helper.address);
@@ -1387,6 +1744,59 @@ export function verifyCommands(info, lab, infos) {
       { cmd: `ssh -l ${info.sshUser || 'admin'} ${address !== undefined ? ip.format(address) : '<address>'}`, look: 'Run this from a PC\'s Command Prompt, not on the device. You log in with the SSH username and secret.' },
     ]);
   }
+  if (info.features.has('stp') || info.features.has('portfast')) {
+    const items = [];
+    const firstVlan = [...info.vlans].find((v) => v !== '1') || '1';
+    const rootVlans = [...(info.stp?.root || [])];
+    items.push({ cmd: `show spanning-tree vlan ${rootVlans[0] || firstVlan}`, look: `${info.stp?.mode === 'rapid-pvst' ? 'Spanning tree enabled protocol rstp. ' : ''}${rootVlans.length ? '"This bridge is the root" for that VLAN, and every port is Desg (designated) FWD.' : 'The Root ID shows which switch won the election. Ports are Root, Desg or Altn (blocking).'}` });
+    if (info.features.has('portfast')) items.push({ cmd: 'show spanning-tree summary', look: `${info.stp?.mode === 'rapid-pvst' ? 'Switch is in rapid-pvst mode. ' : ''}PortFast and BPDU guard are configured per port, so "Portfast Default" stays disabled.` });
+    if (info.features.has('portfast')) {
+      const access = [...info.ports.values()].find((p) => p.role === 'access' && (p.portfast || p.bpduguard));
+      if (access) items.push({ cmd: `show running-config interface ${shortInterface(access.name)}`, look: `${access.portfast ? 'spanning-tree portfast' : ''}${access.portfast && access.bpduguard ? ' and ' : ''}${access.bpduguard ? 'spanning-tree bpduguard enable' : ''} are listed. A port shut down by BPDU guard shows err-disabled in show interfaces status.` });
+    }
+    add('Spanning tree', items);
+  }
+  if (info.features.has('vtp')) add('VTP', [{ cmd: 'show vtp status', look: `VTP Operating Mode: ${info.vtp.mode[0].toUpperCase()}${info.vtp.mode.slice(1)}${info.vtp.domain ? `, domain ${info.vtp.domain}` : ''}. Server and client switches in one domain show the same configuration revision.` }]);
+  if (info.features.has('voice')) {
+    const port = [...info.ports.values()].find((p) => p.voice);
+    if (port) add('Voice VLAN', [{ cmd: `show interfaces ${shortInterface(port.name)} switchport`, look: `Access Mode VLAN: ${port.vlan}, Voice VLAN: ${port.voice}.` }]);
+  }
+  if (info.features.has('portsec')) {
+    const port = [...info.ports.values()].find((p) => p.secure);
+    add('Port security', [
+      { cmd: 'show port-security', look: `Each secured port with its maximum (${info.portSecurity.max}), how many addresses it has learned and the action: ${info.portSecurity.violation[0].toUpperCase()}${info.portSecurity.violation.slice(1)}.` },
+      ...(port ? [{ cmd: `show port-security interface ${shortInterface(port.name)}`, look: 'Port Security: Enabled, Port Status: Secure-up. Secure-shutdown means a violation shut it: shutdown, then no shutdown the port to bring it back.' }] : []),
+      ...(info.portSecurity.sticky ? [{ cmd: 'show port-security address', look: 'The MAC address of each PC that sent traffic, learned as SecureSticky. Ping from the PCs first.' }] : []),
+    ]);
+  }
+  if (info.features.has('snooping')) {
+    add('DHCP snooping', [
+      { cmd: 'show ip dhcp snooping', look: `Switch DHCP snooping is enabled, on VLAN ${info.snoopVlans.join(', ')}. Trusted ports show yes: they must include the uplinks toward the DHCP server.` },
+      { cmd: 'show ip dhcp snooping binding', look: 'One line per PC that got its address over DHCP after snooping was turned on. Renew a PC\'s address to fill it.' },
+    ]);
+  }
+  if (info.features.has('dai')) add('ARP inspection', [{ cmd: 'show ip arp inspection', look: `VLAN ${info.snoopVlans.join(', ')} enabled and active. Dropped counts go up for ARP replies that don't match the DHCP snooping table.` }]);
+  if (info.features.has('hsrp')) {
+    add('HSRP', [
+      { cmd: 'show standby brief', look: `${info.hsrp.map((h) => `${h.iface} group ${h.group}: virtual IP ${ip.format(h.vip)}, priority ${h.priority}${h.preempt ? ' P' : ''}`).join('; ')}. One router is Active, the other Standby. Shut the active interface and the standby takes over within about 10 seconds.` },
+    ]);
+  }
+  if (info.features.has('ospf') && info.ifaces.some((i) => i.ospfNet || i.ospfPriority !== undefined)) {
+    const item = info.ifaces.find((i) => i.ospfNet || i.ospfPriority !== undefined);
+    add('OSPF interfaces', [{ cmd: `show ip ospf interface ${item.label}`, look: `${item.ospfNet ? 'Network Type POINT_TO_POINT, with no DR or BDR.' : `Priority ${item.ospfPriority}${item.ospfPriority === 0 ? ', so the state is DROTHER' : ''}.`}` }]);
+  }
+  if (info.routes.some((r) => r.ad > 1)) {
+    const floating = info.routes.find((r) => r.ad > 1);
+    add('Floating static route', [{ cmd: floating.v6 ? 'show ipv6 route static' : 'show ip route static', look: `The route to ${floating.dest} through ${floating.via} only appears, as [${floating.ad}/0], when the main route is gone. Shut the main link to test it.` }]);
+  }
+  const services = [];
+  if (info.features.has('ntp')) services.push({ cmd: 'show ntp associations', look: `${info.ntp} with a * in front once the clock is synchronized. It can take a minute.` }, { cmd: 'show clock', look: 'The time and date from the NTP server.' });
+  if (info.features.has('syslog')) services.push({ cmd: 'show logging', look: `Logging to ${info.syslog}. Shut and re-enable an interface, then look for the message on the syslog server.` });
+  if (info.features.has('snmp')) services.push({ cmd: 'show running-config | include snmp', look: 'The snmp-server community lines with RO or RW.' });
+  if (info.features.has('cdp')) services.push({ cmd: 'show cdp neighbors', look: `${peers.length ? `${peers.map(({ peer }) => peer.hostname).join(', ')}, ` : ''}each with the local and remote interface.` });
+  if (info.features.has('lldp')) services.push({ cmd: 'show lldp neighbors', look: 'The same neighbors as CDP. Both ends must run lldp run.' });
+  if (info.features.has('loginblock')) services.push({ cmd: 'show login', look: 'Login blocking is set to 120 seconds after 3 failed attempts within 60 seconds.' });
+  if (services.length) add('Services', services);
   add('Saving', [{ cmd: 'show startup-config', look: 'After write memory (or copy running-config startup-config), the saved configuration matches the running one.' }]);
   return groups;
 }

@@ -5,11 +5,8 @@
       "name": "tools",
       "runtimeExecutable": "python",
       "runtimeArgs": [
-        "-m",
-        "http.server",
-        "4180",
-        "--bind",
-        "127.0.0.1"
+        ".claude/serve.py",
+        "4180"
       ],
       "port": 4180,
       "url": "http://127.0.0.1:4180"
