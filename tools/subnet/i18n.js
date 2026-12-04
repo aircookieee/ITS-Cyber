@@ -50,7 +50,7 @@ function compile() {
       names.push(slot[1]);
       return '(.+?)';
     }).join('');
-    list.push({ re: new RegExp(`^${source}$`, 's'), names, value, weight: fixed.length });
+    list.push({ re: new RegExp(`^${source}$`, 's'), names, value, weight: fixed.length, colon: key.includes(': ') });
   }
   return list.sort((a, b) => b.weight - a.weight);
 }
@@ -64,24 +64,29 @@ export function tm(message, depth = 0) {
   if (exact !== undefined) return exact;
   if (done.has(text)) return done.get(text);
   patterns ??= compile();
-  let out = null;
-  for (const { re, names, value } of patterns) {
-    const m = re.exec(text);
-    if (!m) continue;
-    const vars = {};
-    // A slot's own text may be translatable too ("Enable secret", "3 hosts").
-    names.forEach((name, i) => { vars[name] = depth < 2 ? tm(m[i + 1], depth + 1) : m[i + 1]; });
-    out = fill(value, vars);
-    break;
-  }
-  // "g0/2: <an error from ipv4.js>": a label and a message, each translated
-  // on its own, when no template covers the whole line.
+  const match = (allow) => {
+    for (const { re, names, value, colon: has } of patterns) {
+      if (!allow(has)) continue;
+      const m = re.exec(text);
+      if (!m) continue;
+      const vars = {};
+      // A slot's own text may be translatable too ("Enable secret", "3 hosts").
+      names.forEach((name, i) => { vars[name] = depth < 2 ? tm(m[i + 1], depth + 1) : m[i + 1]; });
+      return fill(value, vars);
+    }
+    return null;
+  };
+  // "g0/2: <an error from ipv4.js>" is a label and a message, each translated
+  // on its own when no template with its own ": " covers the whole line. A
+  // template without one ("IPv4 {net}") would swallow the label into a slot.
   const colon = text.indexOf(': ');
+  let out = match((has) => colon < 0 || has);
   if (out === null && colon > 0 && depth < 2) {
     const head = tm(text.slice(0, colon), depth + 1);
     const tail = tm(text.slice(colon + 2), depth + 1);
     if (tail !== text.slice(colon + 2)) out = `${head}: ${tail}`;
   }
+  if (out === null && colon > 0) out = match((has) => !has);
   if (out === null) {
     if (depth === 0) missing.add(text);
     out = text;

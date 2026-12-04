@@ -7,6 +7,7 @@
 import * as g from '../tools/subnet/iosgen.js';
 import { parseRunningConfig, decodeType7 } from '../tools/subnet/iosparse.js';
 import { md5crypt, matchesMd5 } from '../tools/subnet/md5crypt.js';
+import { routingProblems, reviewLab } from '../tools/subnet/labcheck.js';
 
 const results = [];
 function eq(name, actual, expected) {
@@ -596,9 +597,170 @@ end`).device;
   eq('radius and wifi keys exempt', aaaFlags, ['Console password: "wrong" isn\'t an allowed password. Use cisco or class.']);
 }
 
+// PCs, servers and wireless devices
+const host = (type, name, patch) => Object.assign(g.blankDevice(type, name), patch);
+const hostLab = (devices, links) => {
+  const infos = devices.map((d) => g.analyze(d));
+  const labObj = { devices, links: links.map(([a, ai, b, bi]) => ({ ...g.BLANK_ROW.links, a: a.id, ai, b: b.id, bi })) };
+  return { infos, labObj, res: g.checkLab(labObj, infos) };
+};
+{
+  eq('types', Object.keys(g.TYPES).length, 15);
+  ok('pc is not ios', !g.isIos('pc') && g.isIos('l3switch'));
+  const r = device('router', { hostname: 'R1', interfaces: [iface({ name: 'g0/0.10', v4: '192.168.10.1/24', dhcp: true }), iface({ name: 'g0/0.20', v4: '192.168.20.1/24' })] });
+  const s = device('switch', { hostname: 'S1', vlans: [{ id: '10', name: 'A', ports: 'f0/1-10' }, { id: '20', name: 'B', ports: 'f0/11-20' }], trunk: 'g0/1, f0/24' });
+  const pc1 = host('pc', 'PC1', { ipv4: '192.168.10.10/24', gateway: '192.168.10.1', dns: '192.168.10.100' });
+  const pc2 = host('pc', 'PC2', { ipv4: '192.168.10.11/24', gateway: '192.168.10.254' });
+  const pc3 = host('pc', 'PC3', { ipMode: 'dhcp' });
+  const pc4 = host('pc', 'PC4', { ipv4: '192.168.20.5/24' });
+  const pc5 = host('pc', 'PC5', { ipv4: '192.168.30.5/24', gateway: '192.168.30.1' });
+  const pc6 = host('pc', 'PC6', { ipMode: 'dhcp' });
+  const pc7 = host('pc', 'PC7', { ipv4: '192.168.10.12/24', gateway: '192.168.10.1' });
+  const pc8 = host('pc', 'PC8', { ipv4: '192.168.10.13/24', gateway: '192.168.10.1' });
+  const { infos, labObj, res } = hostLab([r, s, pc1, pc2, pc3, pc4, pc5, pc6, pc7, pc8], [
+    [r, 'g0/0', s, 'g0/1'], [pc1, 'f0', s, 'f0/1'], [pc2, 'f0', s, 'f0/2'], [pc3, 'f0', s, 'f0/11'],
+    [pc4, 'f0', s, 'f0/12'], [pc5, 'f0', s, 'f0/3'], [pc6, 'f0', s, 'f0/4'], [pc8, 'f0', s, 'f0/24'],
+  ]);
+  const notes = (d) => res.devices.get(d.id);
+  eq('pc with the right gateway', notes(pc1), []);
+  eq('pc link note', res.links[1].notes.map((n) => n.text), ['PC1 is in VLAN 10']);
+  eq('pc gateway not the router', notes(pc2), ['Default gateway 192.168.10.254 isn\'t configured on any device in this lab', 'Default gateway: 192.168.10.254 isn\'t the router on this network. Use 192.168.10.1 (R1 g0/0.10).']);
+  eq('dhcp without a pool', notes(pc3), ['DHCP: nothing leases addresses in 192.168.20.0/24 (VLAN 20). Tick DHCP on R1 g0/0.20, or relay it to a server with a pool for it.']);
+  eq('pc without a gateway', notes(pc4), ['Default gateway: none set, so only its own subnet is reachable. Use 192.168.20.1 (R1 g0/0.20).']);
+  ok('pc in the wrong subnet', notes(pc5).includes('IPv4 address: 192.168.30.5/24 isn\'t in 192.168.10.0/24, the subnet of R1 g0/0.10 on this network (VLAN 10)'));
+  eq('dhcp with a pool', notes(pc6), []);
+  eq('pc not cabled', notes(pc7), ['Not cabled yet. Add a link in Cabling, or drag one in the topology.']);
+  ok('pc on a trunk', res.links[7].notes.some((n) => n.level === 'bad' && n.text.startsWith('S1 f0/24 is a trunk, but PC8 sends untagged frames')));
+  const steps = g.render(infos[2], { wrap: true });
+  ok('pc steps', steps.startsWith('! Desktop > IP Configuration') && steps.includes('Subnet Mask           255.255.255.0') && !steps.includes('enable'));
+  const verify = g.verifyCommands(infos[2], labObj, infos);
+  eq('pc ipconfig', verify[0].items[0].look, 'Address 192.168.10.10, mask 255.255.255.0, gateway 192.168.10.1, DNS server 192.168.10.100.');
+  eq('pc verify', verify.map((grp) => grp.items.map((i) => i.cmd)), [['ipconfig /all'], ['ping 192.168.10.1', 'ping 192.168.10.100', 'tracert 192.168.20.5']]);
+  eq('router pings the pc', g.verifyCommands(infos[0], labObj, infos).find((grp) => grp.title === 'Reachability'), undefined);
+  ok('pc gateway outside its subnet', g.analyze(host('pc', 'X', { ipv4: '10.0.0.5/24', gateway: '10.0.1.1' })).warnings[0].startsWith('Default gateway: 10.0.1.1 isn\'t in 10.0.0.0/24'));
+  ok('pc network address', g.analyze(host('pc', 'X', { ipv4: '10.0.0.0/24' })).warnings[0].includes('network address'));
+  eq('ipv6-only pc', g.analyze(host('pc', 'X', { ip6Mode: 'static', ipv6: '2001:db8:1::10/64', gateway6: 'fe80::1' })).warnings, []);
+  ok('ipv6 steps', g.render(g.analyze(host('pc', 'X', { ip6Mode: 'static', ipv6: '2001:db8:1::10/64', gateway6: 'fe80::1' }))).includes('IPv6 Gateway          fe80::1'));
+}
+{
+  // A server leases addresses to another network through a relay, and answers DNS.
+  const r = device('router', { hostname: 'R1', interfaces: [iface({ name: 'g0/0', v4: '192.168.10.1/24', helper: '10.0.0.10' }), iface({ name: 'g0/1', v4: '10.0.0.1/24' })] });
+  const srv = host('server', 'SRV1', {
+    ipv4: '10.0.0.10/24', gateway: '10.0.0.1',
+    srvPools: [{ ...g.BLANK_ROW.srvPools, name: 'LAN10', start: '192.168.10.100/24', gateway: '192.168.10.1', dns: '10.0.0.10', max: '50' }],
+    dnsRecords: [{ name: 'www.its.local', address: '10.0.0.10' }],
+  });
+  const pc = host('pc', 'PC1', { ipMode: 'dhcp' });
+  const pc2 = host('pc', 'PC2', { ipv4: '192.168.10.20/24', gateway: '192.168.10.1', dns: '10.0.0.10' });
+  const { infos, labObj, res } = hostLab([r, srv, pc, pc2], [[r, 'g0/1', srv, 'f0'], [r, 'g0/0', pc, 'f0'], [pc2, 'f0', r, 'g0/0']]);
+  eq('relay to a server pool', [res.devices.get(pc.id), res.devices.get(srv.id), res.devices.get(r.id)], [[], [], []]);
+  eq('server link', res.links[0].notes.map((n) => n.text), ['IPv4 10.0.0.0/24']);
+  eq('dhcp pc link', res.links[1].notes.map((n) => n.text), ['PC1 asks for an address in 192.168.10.0/24 over DHCP']);
+  const steps = g.render(infos[1]);
+  ok('server steps', steps.includes('! Services > DHCP') && steps.includes('Pool Name             LAN10') && steps.includes('Name                  www.its.local'));
+  eq('nslookup', g.verifyCommands(infos[3], labObj, infos).at(-1).items[0].cmd, 'nslookup www.its.local');
+  const full = host('server', 'S', { ipv4: '10.0.0.10/24', srvPools: [{ ...g.BLANK_ROW.srvPools, start: '10.0.0.200/24', max: '100' }] });
+  ok('pool past the end', g.analyze(full).warnings.some((w) => w.includes('100 users from 10.0.0.200 run past the end of 10.0.0.0/24')));
+  const noRecords = host('server', 'DNS1', { ipv4: '10.0.0.10/24', gateway: '10.0.0.1' });
+  const asker = host('pc', 'PC9', { ipv4: '10.0.0.20/24', gateway: '10.0.0.1', dns: '10.0.0.10' });
+  const r2 = device('router', { hostname: 'R2', interfaces: [iface({ name: 'g0/0', v4: '10.0.0.1/24' })] });
+  const sw = device('switch', { hostname: 'S2' });
+  const dns = hostLab([r2, sw, noRecords, asker], [[r2, 'g0/0', sw, 'f0/1'], [noRecords, 'f0', sw, 'f0/2'], [asker, 'f0', sw, 'f0/3']]);
+  eq('dns server without records', dns.res.devices.get(asker.id), ['DNS server: DNS1 has no DNS records, so names don\'t resolve']);
+}
+{
+  // Wi-Fi: laptops and tablets join the access point with their SSID.
+  const r = device('router', { hostname: 'R1', interfaces: [iface({ name: 'g0/0', v4: '192.168.1.1/24', dhcp: true })] });
+  const ap = host('ap', 'AP1', { ssid: 'ITS', wifiSecurity: 'wpa2', wifiKey: 'cisco12345' });
+  const lap = host('laptop', 'Laptop1', { ipMode: 'dhcp', ssid: 'ITS', wifiSecurity: 'wpa2', wifiKey: 'cisco12345' });
+  const lap2 = host('laptop', 'Laptop2', { ipMode: 'dhcp', ssid: 'ITS', wifiSecurity: 'wpa2', wifiKey: 'wrongpass1' });
+  const tab = host('mobile', 'Tablet1', { ipMode: 'dhcp', ssid: 'NOPE', wifiSecurity: 'open' });
+  const { infos, res } = hostLab([r, ap, lap, lap2, tab], [[ap, 'Port 0', r, 'g0/0']]);
+  eq('laptop joins the access point', res.devices.get(lap.id), []);
+  eq('wrong wifi password', res.devices.get(lap2.id), ['Wi-Fi: the password differs from AP1\'s']);
+  eq('no such ssid', res.devices.get(tab.id), ['Wi-Fi: no access point or wireless router in this lab broadcasts NOPE']);
+  ok('laptop steps', g.render(infos[2]).includes('WPC300N') && g.render(infos[2]).includes('PSK Pass Phrase       cisco12345'));
+  ok('short wpa2 key', g.analyze(host('ap', 'A', { ssid: 'X', wifiSecurity: 'wpa2', wifiKey: 'short' })).warnings[0].startsWith('Wi-Fi password: WPA2 needs'));
+  ok('tablet needs wifi', g.analyze(host('mobile', 'T', { ipMode: 'dhcp' })).warnings[0].startsWith('SSID: a tablet only connects over Wi-Fi'));
+  ok('radius secret needed', g.analyze(host('ap', 'A', { ssid: 'X', wifiSecurity: 'wpa2e', radiusServer: '10.0.0.5' })).warnings.includes('RADIUS secret: enter the key shared with the RADIUS server'));
+}
+{
+  // A wireless router: static Internet side towards the ISP, DHCP on its LAN.
+  const isp = device('router', { hostname: 'ISP', interfaces: [iface({ name: 'g0/0', v4: '209.165.200.225/30' })] });
+  const wr = host('wrouter', 'WR1', { wanMode: 'static', wanIp: '209.165.200.226/30', gateway: '209.165.200.225', ssid: 'Home', wifiSecurity: 'wpa2', wifiKey: 'cisco12345' });
+  const lap = host('laptop', 'Laptop1', { ipMode: 'dhcp', ssid: 'Home', wifiSecurity: 'wpa2', wifiKey: 'cisco12345' });
+  const { infos, res } = hostLab([isp, wr, lap], [[isp, 'g0/0', wr, 'Internet']]);
+  eq('wireless router internet link', res.links[0].notes.map((n) => n.text), ['IPv4 209.165.200.224/30']);
+  eq('wireless router lab notes', [res.devices.get(wr.id), res.devices.get(lap.id)], [[], []]);
+  ok('wireless router steps', g.render(infos[1]).includes('Internet IP Address   209.165.200.226') && g.render(infos[1]).includes('Start IP Address      192.168.0.100'));
+  ok('lan dhcp past the end', g.analyze(host('wrouter', 'W', { lanDhcpStart: '250', lanDhcpMax: '50' })).warnings.some((w) => w.startsWith('DHCP users: 50 users from 192.168.0.250 run past the end')));
+}
+{
+  // Other devices only need a name, and an old lab keeps working.
+  for (const type of ['hub', 'firewall', 'cloud', 'phone', 'other']) eq(`${type} has no warnings`, g.analyze(host(type, 'X1', {})).warnings, []);
+  eq('unknown type becomes a router', g.normalizeDevice({ type: 'toaster', hostname: 'T' }).type, 'router');
+  eq('old link gets a cable', g.normalizeDevice(g.blankDevice('pc', 'PC1')).srvPools, []);
+  eq('example lab has a pc', g.defaultLab().devices.map((d) => d.type), ['router', 'switch', 'pc']);
+  const ex = g.defaultLab();
+  const exInfos = ex.devices.map((d) => g.analyze(d));
+  eq('example pc checks out', g.checkLab(ex, exInfos).devices.get(ex.devices[2].id), []);
+}
+
 let failedParse = false;
 try { parseRunningConfig('just some words'); } catch { failedParse = true; }
 ok('non-config refused', failedParse);
+
+// The whole-lab check: routes between routers, and the fixes.
+{
+  const rt = (name, ifs, patch = {}) => device('router', { hostname: name, interfaces: ifs.map(([n, v4, nat]) => iface({ name: n, v4, nat: nat || 'none' })), ...patch });
+  const line = (patch = {}) => [
+    rt('R1', [['g0/0', '192.168.1.1/24'], ['s0/0/0', '10.0.0.1/30']], patch.R1),
+    rt('R2', [['s0/0/0', '10.0.0.2/30'], ['s0/0/1', '10.0.0.5/30']], patch.R2),
+    rt('R3', [['s0/0/1', '10.0.0.6/30'], ['g0/0', '192.168.3.1/24']], patch.R3),
+  ];
+  const problems = (devices) => {
+    const infos = devices.map((d) => g.analyze(d));
+    const out = routingProblems(infos);
+    return Object.fromEntries(devices.map((d) => [d.hostname, (out.get(d.id) || [])]));
+  };
+  let p = problems(line());
+  ok('no routing: R1 flagged', p.R1[0]?.text.startsWith('Routing: no route to 10.0.0.4/30 (R2 s0/0/1), 192.168.3.0/24 (R3 g0/0)'), JSON.stringify(p.R1));
+  eq('stub router gets a default route', p.R1[0].fix[0].lines, ['ip route 0.0.0.0 0.0.0.0 10.0.0.2']);
+  eq('middle router gets static routes', p.R2[0].fix[0].lines, ['ip route 192.168.1.0 255.255.255.0 10.0.0.1', 'ip route 192.168.3.0 255.255.255.0 10.0.0.6']);
+  eq('fix is on that router', p.R2[0].fix[0].name, 'R2');
+  p = problems(line({ R1: { ospf: true }, R2: { ospf: true }, R3: { ospf: true } }));
+  eq('ospf everywhere: nothing flagged', [p.R1.length, p.R2.length, p.R3.length], [0, 0, 0]);
+  p = problems(line({ R1: { ospf: true }, R2: { ospf: true }, R3: { ospf: true, exclude: 'g0/0' } }));
+  ok('left-out network flagged on R1', p.R1[0]?.text.includes('192.168.3.0/24 (R3 g0/0)'), JSON.stringify(p.R1));
+  eq('fix advertises it on R3', p.R1[0].fix.map((f) => [f.name, f.lines]), [['R3', ['router ospf 1', ' network 192.168.3.0 0.0.0.255 area 0', ' exit']]]);
+  p = problems(line({ R1: { ospf: true }, R2: { ospf: true, passive: 's0/0/1' }, R3: { ospf: true } }));
+  ok('passive link splits the routing', p.R1[0]?.text.includes('192.168.3.0/24'), JSON.stringify(p.R1));
+  p = problems(line({ R1: { routes: [{ dest: '0.0.0.0/0', via: '10.0.0.2' }], ospf: true, originate: true }, R2: { ospf: true }, R3: { ospf: true } }));
+  eq('shared default route: nothing flagged', [p.R1.length, p.R2.length, p.R3.length], [0, 0, 0]);
+  // NAT hides the inside network from the ISP.
+  const gw = rt('GW', [['g0/0', '192.168.1.1/24', 'inside'], ['s0/0/0', '209.165.200.225/30', 'outside']], { natMode: 'interface', routes: [{ dest: '0.0.0.0/0', via: '209.165.200.226' }] });
+  const isp = rt('ISP', [['s0/0/0', '209.165.200.226/30'], ['g0/0', '8.8.8.1/24']]);
+  p = problems([gw, isp]);
+  eq('nat inside needs no route on the isp', [p.GW.length, p.ISP.length], [0, 0]);
+  p = problems([rt('R1', [['g0/0', '10.1.1.1/24']], { routes: [{ dest: '0.0.0.0/0', via: '10.1.1.9' }] }), rt('R2', [['g0/0', '10.1.1.2/24']])]);
+  eq('next hop nobody has', p.R1.map((x) => x.text), ['Static route 0.0.0.0/0: no device in this lab has the next hop 10.1.1.9, so the route goes nowhere']);
+
+  // Fixes on the cable and host checks.
+  const s1 = device('switch', { hostname: 'S1', trunk: 'g0/1' });
+  const s2 = device('switch', { hostname: 'S2', vlans: [{ id: '10', name: 'A', ports: 'g0/1' }] });
+  const res = lab([s1, s2], [[s1, 'g0/1', s2, 'g0/1']]);
+  eq('trunk fix', res.links[0].notes.find((n) => n.level === 'bad').fix, [{ id: s2.id, name: 'S2', cli: true, lines: ['interface g0/1', ' switchport mode trunk', ' exit'] }]);
+  const r = rt('R1', [['g0/0', '192.168.10.1/24']]);
+  const sw = device('switch', { hostname: 'S1' });
+  const pc = host('pc', 'PC1', { ipMode: 'dhcp' });
+  const pc2 = host('pc', 'PC2', { ipv4: '192.168.10.20/24', gateway: '' });
+  const { infos, labObj, res: hres } = hostLab([r, sw, pc, pc2], [[r, 'g0/0', sw, 'g0/1'], [sw, 'f0/1', pc, 'f0'], [sw, 'f0/2', pc2, 'f0']]);
+  const report = reviewLab(labObj, infos, hres);
+  const fixOf = (who) => report.fixes.find((f) => f.name === who);
+  eq('dhcp pool fix on the router', fixOf('R1')?.lines, ['ip dhcp excluded-address 192.168.10.1', 'ip dhcp pool VLAN1', ' network 192.168.10.0 255.255.255.0', ' default-router 192.168.10.1', ' exit']);
+  eq('gateway fix on the pc', fixOf('PC2'), { id: pc2.id, name: 'PC2', cli: false, lines: ['! Desktop > IP Configuration', 'Default Gateway       192.168.10.1'] });
+  eq('report counts', report.count, 2);
+}
 
 const failed = results.filter((r) => !r.ok);
 document.getElementById('out').textContent = `${results.length - failed.length}/${results.length} passed\n` +

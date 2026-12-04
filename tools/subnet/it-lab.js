@@ -107,12 +107,22 @@ export default {
   'No HSRP groups yet': 'Nessun gruppo HSRP',
   'Remove port forward {n}': 'Rimuovi il port forward {n}',
   'No port forwards yet': 'Nessun port forward',
+  'Add each port you give an address, such as g0/0 or vlan 10.': 'Aggiungi ogni porta a cui dai un indirizzo, come g0/0 o vlan 10.',
+  'Add an account for each person who logs in over SSH.': 'Aggiungi un account per ogni persona che accede via SSH.',
+  'Add a static route for a network the router can\'t learn another way, such as a default route to the ISP.': 'Aggiungi una rotta statica per una rete che il router non può imparare in altro modo, come la rotta di default verso l\'ISP.',
+  'Add each VLAN with the access ports that belong to it.': 'Aggiungi ogni VLAN con le porte di accesso che le appartengono.',
+  'Add one to bundle two or more cables to the same switch into a single link.': 'Aggiungine uno per unire due o più cavi verso lo stesso switch in un solo collegamento.',
+  'Add a numbered or named list, its rules and where it applies.': 'Aggiungi una lista numerata o con nome, le sue regole e dove si applica.',
+  'Add a group to share a virtual gateway address with another router.': 'Aggiungi un gruppo per condividere un indirizzo di gateway virtuale con un altro router.',
+  'Add one to make a server inside reachable from outside.': 'Aggiungine uno per rendere raggiungibile dall\'esterno un server interno.',
+  'Add': 'Aggiungi',
 
   // Cabling
   'From': 'Da',
   'To': 'A',
   'Remove link {n}': 'Rimuovi il collegamento {n}',
-  'No links yet. Add one for each cable between two devices you configure here.': 'Nessun collegamento. Aggiungine uno per ogni cavo tra due dispositivi che configuri qui.',
+  'No links yet': 'Nessun collegamento',
+  'Add one for each cable between two devices you configure here.': 'Aggiungine uno per ogni cavo tra due dispositivi che configuri qui.',
 
   // Checks pane
   'Run these on {host} at the {prompt} prompt, after the configuration is in.': 'Esegui questi comandi su {host} al prompt {prompt}, dopo aver inserito la configurazione.',

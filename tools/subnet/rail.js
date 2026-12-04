@@ -6,7 +6,7 @@ import { $ } from './ui.js';
 
 const layout = $('.tool-layout');
 const sidebar = $('.sidebar');
-const ITEMS = '.sidebar a, .section-link, .device-tab, .add-device, .add-choice, .lang-switch button, .sidebar-toggle';
+const ITEMS = '.sidebar a, .section-link, .device-tab, .add-device, .add-choice, .lang-switch button';
 const wide = matchMedia('(min-width: 961px)');
 
 let pill = null;
@@ -35,6 +35,7 @@ function show(item) {
   // icon (or the name) starting where it sits on the rail.
   let lead = 12;
   for (const child of item.children) {
+    if (child.matches('.fold-mark')) continue;
     if (child.matches('svg')) {
       const r = child.getBoundingClientRect();
       lead = r.left - box.left;

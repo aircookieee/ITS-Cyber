@@ -3,9 +3,12 @@
 import * as ip from './ipv4.js';
 import { $, $$, esc, saved, save, copyText } from './ui.js';
 import {
-  TYPES, BLANK_ROW, blankDevice, normalizeDevice, defaultLab, newId, shortInterface, expandInterface,
-  analyze, render, checkLab, verifyCommands, passwordList,
+  TYPES, NAME_PREFIX, BLANK_ROW, blankDevice, normalizeDevice, defaultLab, newId, shortInterface, expandInterface,
+  analyze, render, checkLab, verifyCommands, passwordList, isIos,
 } from './iosgen.js';
+import { HOST_TYPES } from './hosts.js';
+import { createTopology, arrange, freePort, cableOf, CABLES } from './topo.js';
+import { reviewLab } from './labcheck.js';
 import { parseRunningConfig } from './iosparse.js';
 import { readPkt, builderType } from './pkt.js';
 import { t, tm } from './i18n.js';
@@ -20,12 +23,14 @@ const isKind = (row, kind) => (expandInterface(row.name) || '').startsWith(kind)
 const typeName = (type) => tm(TYPES[type]);
 const unnamed = () => t('(no name)');
 
-// `remove` is the aria-label of a row's remove button, `empty` the text shown with no rows.
+// `remove` is the aria-label of a row's remove button; `empty` and `hint` say
+// what to do while the list has no rows.
 const LISTS = {
   interfaces: {
     container: '#ios-interfaces',
     remove: (n) => t('Remove interface {n}', { n }),
     empty: t('No interfaces yet'),
+    hint: t('Add each port you give an address, such as g0/0 or vlan 10.'),
     fields: [
       { key: 'name', label: t('Interface'), placeholder: 'g0/0', mono: true },
       { key: 'desc', label: t('Description'), placeholder: 'LAN' },
@@ -46,6 +51,7 @@ const LISTS = {
     container: '#ios-users',
     remove: (n) => t('Remove local user {n}', { n }),
     empty: t('No local users yet'),
+    hint: t('Add an account for each person who logs in over SSH.'),
     fields: [
       { key: 'name', label: t('Username'), placeholder: 'operator', mono: true },
       { key: 'privilege', label: t('Privilege'), placeholder: '1', mono: true },
@@ -57,6 +63,7 @@ const LISTS = {
     card: 'route-card',
     remove: (n) => t('Remove route {n}', { n }),
     empty: t('No routes yet'),
+    hint: t('Add a static route for a network the router can\'t learn another way, such as a default route to the ISP.'),
     fields: [
       { key: 'dest', label: t('Destination'), placeholder: '0.0.0.0/0', mono: true },
       { key: 'via', label: t('Next hop or exit interface'), placeholder: '209.165.200.226', mono: true },
@@ -67,6 +74,7 @@ const LISTS = {
     container: '#ios-vlans',
     remove: (n) => t('Remove VLAN {n}', { n }),
     empty: t('No VLANs yet'),
+    hint: t('Add each VLAN with the access ports that belong to it.'),
     fields: [
       { key: 'id', label: 'VLAN ID', placeholder: '10', mono: true },
       { key: 'name', label: t('Name'), placeholder: t('Sales') },
@@ -77,6 +85,7 @@ const LISTS = {
     container: '#ios-channels',
     remove: (n) => t('Remove EtherChannel {n}', { n }),
     empty: t('No EtherChannels yet'),
+    hint: t('Add one to bundle two or more cables to the same switch into a single link.'),
     fields: [
       { key: 'id', label: t('Channel number'), placeholder: '1', mono: true },
       { key: 'ports', label: t('Member ports'), placeholder: 'f0/1-2', mono: true },
@@ -89,6 +98,7 @@ const LISTS = {
     container: '#ios-acls',
     remove: (n) => t('Remove access list {n}', { n }),
     empty: t('No access lists yet'),
+    hint: t('Add a numbered or named list, its rules and where it applies.'),
     fields: [
       { key: 'name', label: t('Number or name'), placeholder: t('101 or NO_WEB'), mono: true },
       { key: 'kind', label: t('Type'), type: 'select', options: [['standard', 'Standard'], ['extended', t('Extended')]] },
@@ -100,6 +110,7 @@ const LISTS = {
     container: '#ios-hsrp',
     remove: (n) => t('Remove HSRP group {n}', { n }),
     empty: t('No HSRP groups yet'),
+    hint: t('Add a group to share a virtual gateway address with another router.'),
     fields: [
       { key: 'iface', label: t('Interface'), placeholder: 'g0/0', mono: true },
       { key: 'group', label: t('Group'), placeholder: '1', mono: true },
@@ -108,10 +119,34 @@ const LISTS = {
     ],
     checks: [{ key: 'preempt', label: t('Preempt: take over again when it comes back') }],
   },
+  srvPools: {
+    container: '#ios-srvPools',
+    remove: (n) => t('Remove DHCP pool {n}', { n }),
+    empty: t('No DHCP pools yet'),
+    hint: t('Add a pool to lease addresses to the PCs of one network.'),
+    fields: [
+      { key: 'name', label: t('Pool name'), placeholder: 'serverPool', mono: true },
+      { key: 'start', label: t('First address'), placeholder: '192.168.10.100/24', mono: true },
+      { key: 'max', label: t('Users'), placeholder: '50', mono: true },
+      { key: 'gateway', label: t('Default gateway'), placeholder: '192.168.10.1', mono: true },
+      { key: 'dns', label: t('DNS server'), placeholder: '192.168.10.100', mono: true },
+    ],
+  },
+  dnsRecords: {
+    container: '#ios-dnsRecords',
+    remove: (n) => t('Remove DNS record {n}', { n }),
+    empty: t('No DNS records yet'),
+    hint: t('Add a name such as www.its.local and the address it points to.'),
+    fields: [
+      { key: 'name', label: t('Name'), placeholder: 'www.its.local', mono: true, wide: true },
+      { key: 'address', label: t('Address'), placeholder: '192.168.10.100', mono: true },
+    ],
+  },
   forwards: {
     container: '#ios-forwards',
     remove: (n) => t('Remove port forward {n}', { n }),
     empty: t('No port forwards yet'),
+    hint: t('Add one to make a server inside reachable from outside.'),
     fields: [
       { key: 'proto', label: t('Forward'), type: 'select', options: [['tcp', t('A TCP port')], ['udp', t('A UDP port')], ['static', t('Every port (1:1)')]] },
       { key: 'local', label: t('Inside server'), placeholder: '192.168.10.10', mono: true },
@@ -128,7 +163,11 @@ const SWITCHED = ['switch', 'l3switch'];
 const ALL = ['router', 'switch', 'l3switch'];
 // Each device's settings, in the order a lab usually configures them.
 const SECTIONS = [
-  { id: 'basics', nav: t('Basics'), title: t('Basics'), types: ALL, icon: icon('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>') },
+  { id: 'basics', nav: t('Basics'), title: t('Basics'), types: Object.keys(TYPES), icon: icon('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>') },
+  { id: 'host', nav: t('IP configuration'), title: t('IP configuration'), types: HOST_TYPES, icon: icon('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M7 10h4"/>') },
+  { id: 'wan', nav: t('Internet and LAN'), title: t('Internet and LAN'), types: ['wrouter'], icon: icon('<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.5 2.5 13.5 0 16M12 4c-2.5 2.5-2.5 13.5 0 16"/>') },
+  { id: 'wifi', nav: 'Wi-Fi', title: 'Wi-Fi', types: ['laptop', 'mobile', 'ap', 'wrouter'], icon: icon('<path d="M4.5 10a11 11 0 0 1 15 0M7.5 13.5a6.5 6.5 0 0 1 9 0"/><circle cx="12" cy="17.5" r="1.2"/>') },
+  { id: 'srv', nav: t('Server services'), title: t('DHCP and DNS services'), types: ['server'], icon: icon('<rect x="6" y="3" width="12" height="18" rx="2"/><path d="M9 7h6M9 11h6"/><circle cx="12" cy="16" r="1"/>') },
   { id: 'access', nav: t('Remote access'), title: t('Remote access and hardening'), types: ALL, icon: icon('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>') },
   { id: 'interfaces', nav: t('Interfaces'), title: t('Interfaces'), types: ROUTED, icon: icon('<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7.5 11v2M12 11v2M16.5 11v2"/>') },
   { id: 'vlans', nav: t('VLANs and trunks'), title: t('VLANs and trunks'), types: SWITCHED, icon: icon('<path d="M12 4l8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4M4 16l8 4 8-4"/>') },
@@ -144,6 +183,7 @@ const SECTIONS = [
   { id: 'services', nav: t('Services'), title: t('NTP, logging and discovery'), types: ALL, icon: icon('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>') },
 ];
 const LAB_SECTIONS = [
+  { id: 'topology', nav: t('Topology'), title: t('Topology'), icon: icon('<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/>') },
   { id: 'links', nav: t('Cabling'), title: t('Cabling and checks'), icon: icon('<circle cx="5" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><path d="M7 12h10"/>') },
   { id: 'read', nav: t('Import'), title: t('Import a lab or a config'), icon: icon('<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>') },
 ];
@@ -166,6 +206,14 @@ const WARNING_SECTIONS = [
   [/^(NTP|Syslog|SNMP)/, 'services'],
 ];
 function sectionOf(text, type) {
+  if (!isIos(type)) {
+    if (/^(SSID|Wi-Fi|RADIUS)/.test(text)) return 'wifi';
+    if (/^(DHCP pool|DNS record)/.test(text)) return 'srv';
+    if (type === 'wrouter' && /^(Internet|Router address|DHCP|DNS server)/.test(text)) return 'wan';
+    if (/^Name/.test(text)) return 'basics';
+    if (/^Not cabled/.test(text)) return 'topology';
+    return HOST_TYPES.includes(type) ? 'host' : null;
+  }
   for (const [re, id] of WARNING_SECTIONS) if (re.test(text)) return id;
   if (/^(Interface \d|(g|f|s|e|lo|te|po)\d|vlan \d|tunnel \d|\d+\.\d+\.\d+\.\d+ is used)/i.test(text)) return type === 'switch' ? (/^\d/.test(text) ? 'mgmt' : 'vlans') : 'interfaces';
   return null;
@@ -174,7 +222,78 @@ function sectionOf(text, type) {
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const view = $('#view-ios');
 const form = $('#ios-form');
+// The device and section names stay at the top while a long section scrolls,
+// on a blurred bar that only shows once they are stuck there (top: -1px).
+new IntersectionObserver(([entry]) => {
+  entry.target.classList.toggle('stuck', entry.intersectionRatio < 1 && entry.boundingClientRect.top < 1);
+}, { threshold: 1 }).observe($('#ios-editor-head'));
 let lab = loadLab();
+
+/* Topology */
+
+const topo = createTopology({
+  root: $('#ios-topo'),
+  onSelect: (id) => { if (id !== lab.selected) selectDevice(id); },
+  // A double-click opens the device's first settings.
+  onOpen: (id) => {
+    const device = lab.devices.find((d) => d.id === id);
+    lab.section = HOST_TYPES.includes(device.type) ? 'host' : 'basics';
+    selectDevice(id);
+    showSection(lab.section, { focus: true });
+  },
+  onConnect: (a, b) => {
+    const A = lab.devices.find((d) => d.id === a);
+    const B = lab.devices.find((d) => d.id === b);
+    lab.links.push({ ...BLANK_ROW.links, a, ai: freePort(lab, A, B), b, bi: freePort(lab, B, A) });
+    renderLinks();
+    output();
+    return lab.links.length - 1;
+  },
+  onMoved: () => output(),
+  onLink: () => renderTopoDetail(true),
+});
+
+// The cable picked in the topology, with its ports and checks under the drawing.
+function renderTopoDetail(rebuild = false) {
+  const node = $('#ios-topo-detail');
+  const i = topo.selectedLink;
+  const link = i === null ? null : lab.links[i];
+  if (!link) {
+    node.hidden = true;
+    node.innerHTML = '';
+    node.dataset.index = '';
+    return;
+  }
+  node.hidden = false;
+  if (rebuild || node.dataset.index !== String(i)) {
+    node.dataset.index = String(i);
+    const nameOf = (id) => lab.devices.find((d) => d.id === id)?.hostname.trim() || unnamed();
+    const port = (field, end) => `<label class="visually-hidden" for="ios-topo-${field}">${esc(t('{name} interface', { name: nameOf(end) }))}</label><input class="input mono topo-port-input" id="ios-topo-${field}" data-list="links" data-index="${i}" data-field="${field}" value="${esc(link[field])}" spellcheck="false">`;
+    node.innerHTML = `<div class="topo-link-edit">
+      <span class="topo-end">${esc(nameOf(link.a))}</span>${port('ai', link.a)}
+      <span class="topo-dash" aria-hidden="true"></span>
+      <span class="topo-end">${esc(nameOf(link.b))}</span>${port('bi', link.b)}
+      <label class="visually-hidden" for="ios-topo-cable">${esc(t('Cable'))}</label>${cableSelect(link, 'ios-topo-cable', i)}
+      <button class="button small" type="button" data-remove="links" data-index="${i}">${esc(t('Remove cable'))}</button>
+    </div>
+    <ul class="link-status" id="ios-topo-status" aria-live="polite"></ul>`;
+  }
+  const notes = lastChecks?.links[i]?.notes || [];
+  $('#ios-topo-status').innerHTML = notes.map((n) => `<li class="${n.level}">${esc(tm(n.text))}</li>`).join('');
+}
+
+for (const radio of $$('input[name="ios-topo-mode"]')) radio.addEventListener('change', () => topo.setMode(radio.value));
+$('#ios-topo-labels').addEventListener('change', (event) => {
+  lab.portLabels = event.target.checked;
+  output();
+});
+$('#ios-topo-arrange').addEventListener('click', () => {
+  removed = { lab: clone(lab) };
+  arrange(lab);
+  $('span', $('#ios-undo')).textContent = t('Arranged the topology.');
+  $('#ios-undo').hidden = false;
+  output();
+});
 // The class rule: every password is cisco or class. Clear the field to allow any.
 lab.allowedPasswords ??= 'cisco, class';
 let getVlsm = () => null;
@@ -191,6 +310,11 @@ function loadLab() {
       if (!out.devices.some((d) => d.id === out.selected)) out.selected = out.devices[0].id;
       out.wrap = out.wrap ?? true;
       out.section = out.section || 'basics';
+      // Labs saved before the banner stopped being filled in by default.
+      if (!out.bannerDefaultCleared) {
+        for (const d of out.devices) if (d.banner === 'Authorized access only') d.banner = '';
+        out.bannerDefaultCleared = true;
+      }
       return out;
     }
     if (saved.ios) {
@@ -208,11 +332,11 @@ function loadLab() {
 const current = () => lab.devices.find((d) => d.id === lab.selected) || lab.devices[0];
 
 function nextName(type) {
-  const prefix = type === 'router' ? 'R' : 'S';
+  const prefix = (NAME_PREFIX[type] || 'D').toUpperCase();
   const used = new Set(lab.devices.map((d) => d.hostname.trim().toUpperCase()));
   let n = 1;
   while (used.has(`${prefix}${n}`)) n++;
-  return `${prefix}${n}`;
+  return `${NAME_PREFIX[type] || 'Device'}${n}`;
 }
 
 /* Rendering */
@@ -281,6 +405,9 @@ function showSection(id, { focus = false } = {}) {
   if (!order.some((sec) => sec.id === id)) id = 'basics';
   lab.section = id;
   for (const panel of $$('.ios-panel', form)) panel.hidden = panel.dataset.section !== id;
+  // The topology takes the whole width; the configuration comes back with any other section.
+  view.classList.toggle('lab-wide', id === 'topology');
+  if (id === 'links') { renderLinks(); fillLinkStatus(); }
   const sec = sectionInfo(id);
   $('#ios-section-title').textContent = sec.title;
   const isLab = LAB_SECTIONS.includes(sec);
@@ -323,6 +450,17 @@ function fieldHtml(kind, i, f, item) {
   return `<div class="field${span}"><label for="${id}">${f.label}</label>${control}</div>`;
 }
 
+// An empty list says what belongs in it and offers the same button as the
+// one under a filled list (which CSS hides meanwhile).
+function emptyState(kind, title, hint) {
+  const label = $(`.list-actions [data-add="${kind}"]`)?.textContent.trim() || t('Add');
+  return `<div class="empty-state">
+    <p class="empty-title">${esc(title)}</p>
+    <p class="empty-text">${esc(hint)}</p>
+    <button class="button small" type="button" data-add="${kind}">${ADD_ICON}${esc(label)}</button>
+  </div>`;
+}
+
 function renderList(kind, focusId = null) {
   const spec = LISTS[kind];
   const device = current();
@@ -332,8 +470,16 @@ function renderList(kind, focusId = null) {
       ${spec.fields.filter((f) => (!f.only || f.only.includes(device.type)) && (!f.when || f.when(item))).map((f) => fieldHtml(kind, i, f, item)).join('')}
       ${(spec.checks || []).map((c) => `<label class="check w2"><input type="checkbox" data-list="${kind}" data-index="${i}" data-field="${c.key}"${item[c.key] ? ' checked' : ''}><span>${c.label}</span></label>`).join('')}
       <button class="button icon remove" type="button" data-remove="${kind}" data-index="${i}" aria-label="${esc(spec.remove(i + 1))}">${REMOVE_ICON}</button>
-    </div>`).join('') || `<p class="hint empty-list">${esc(spec.empty)}</p>`;
+    </div>`).join('') || emptyState(kind, spec.empty, spec.hint);
   if (focusId) document.getElementById(focusId)?.focus();
+}
+
+function cableSelect(link, id, i) {
+  const A = lab.devices.find((d) => d.id === link.a);
+  const B = lab.devices.find((d) => d.id === link.b);
+  const auto = A && B ? cableOf({ ...link, cable: '' }, A, B) : null;
+  const option = (value, label) => `<option value="${value}"${(link.cable || '') === value ? ' selected' : ''}>${esc(label)}</option>`;
+  return `<select class="input" id="${id}" data-list="links" data-index="${i}" data-field="cable">${option('', auto ? t('Automatic: {cable}', { cable: tm(CABLES[auto]).toLowerCase() }) : t('Automatic'))}${Object.entries(CABLES).map(([value, label]) => option(value, tm(label))).join('')}</select>`;
 }
 
 function renderLinks(focusId = null) {
@@ -344,9 +490,10 @@ function renderLinks(focusId = null) {
       <div class="field"><label for="ios-link-${i}-ai">${esc(t('Interface'))}</label><input class="input mono" id="ios-link-${i}-ai" data-list="links" data-index="${i}" data-field="ai" value="${esc(link.ai)}" placeholder="g0/0" spellcheck="false"></div>
       <div class="field"><label for="ios-link-${i}-b">${esc(t('To'))}</label><select class="input" id="ios-link-${i}-b" data-list="links" data-index="${i}" data-field="b">${options(link.b)}</select></div>
       <div class="field"><label for="ios-link-${i}-bi">${esc(t('Interface'))}</label><input class="input mono" id="ios-link-${i}-bi" data-list="links" data-index="${i}" data-field="bi" value="${esc(link.bi)}" placeholder="g0/1" spellcheck="false"></div>
+      <div class="field w2"><label for="ios-link-${i}-cable">${esc(t('Cable'))}</label>${cableSelect(link, `ios-link-${i}-cable`, i)}</div>
       <ul class="link-status w4" id="ios-link-${i}-status" aria-live="polite"></ul>
       <button class="button icon remove" type="button" data-remove="links" data-index="${i}" aria-label="${esc(t('Remove link {n}', { n: i + 1 }))}">${REMOVE_ICON}</button>
-    </div>`).join('') || `<p class="hint empty-list">${esc(t('No links yet. Add one for each cable between two devices you configure here.'))}</p>`;
+    </div>`).join('') || emptyState('links', t('No links yet'), t('Add one for each cable between two devices you configure here.'));
   if (focusId) document.getElementById(focusId)?.focus();
 }
 
@@ -359,7 +506,10 @@ function writeInputs() {
     else input.value = device[key] ?? '';
   }
   $('#ios-wrap').checked = lab.wrap;
+  $('#ios-topo-labels').checked = lab.portLabels !== false;
   $('#ios-passwords').value = lab.allowedPasswords;
+  // Advanced settings open by themselves when the device uses one.
+  if (device.banner.trim()) $('#ios-basics-advanced').open = true;
 }
 
 function syncVisibility() {
@@ -384,12 +534,17 @@ function renderDevice() {
   showSection(lab.section);
 }
 
-function renderVerify(groups, hostname) {
-  return `<p class="hint">${t('Run these on {host} at the {prompt} prompt, after the configuration is in.', { host: esc(hostname), prompt: `<span class="mono">${esc(hostname)}#</span>` })}</p>${
+function renderVerify(groups, info) {
+  const intro = !info.other
+    ? t('Run these on {host} at the {prompt} prompt, after the configuration is in.', { host: esc(info.hostname), prompt: `<span class="mono">${esc(info.hostname)}#</span>` })
+    : HOST_TYPES.includes(info.type) && info.type !== 'printer'
+      ? t('Run these in the Command Prompt of {host}, on its Desktop tab.', { host: esc(info.hostname) })
+      : t('{host} has no command line of its own.', { host: esc(info.hostname) });
+  return `<p class="hint">${intro}</p>${
     groups.map((g) => `
       <section class="verify-group">
         <h4 class="sub-title">${esc(tm(g.title))}</h4>
-        <dl>${g.items.map((item) => `<div class="verify-row"><dt><code>${esc(item.cmd)}</code></dt><dd>${esc(tm(item.look))}</dd></div>`).join('')}</dl>
+        <dl>${g.items.map((item) => `<div class="verify-row">${item.cmd ? `<dt><code>${esc(item.cmd)}</code></dt>` : ''}<dd>${esc(tm(item.look))}</dd></div>`).join('')}</dl>
       </section>`).join('')}`;
 }
 
@@ -402,11 +557,16 @@ function output() {
   const verify = verifyCommands(info, lab, infos);
   latest = { text, verify };
 
+  // The steps for PCs and the like are explained in comment lines, translated here.
+  const comment = (line) => (info.other && line.length > 2 ? `! ${tm(line.slice(2))}` : line);
   $('#ios-code').innerHTML = text.split('\n')
-    .map((line) => (line.startsWith('!') ? `<span class="c">${esc(line)}</span>` : esc(line)))
+    .map((line) => (line.startsWith('!') ? `<span class="c">${esc(comment(line))}</span>` : esc(line)))
     .join('\n');
-  $('#ios-verify').innerHTML = renderVerify(verify, info.hostname);
-  $('#ios-output-title').textContent = pane === 'config' ? t('{name} configuration', { name: info.hostname }) : t('{name} checks', { name: info.hostname });
+  latest.text = text.split('\n').map((line) => (line.startsWith('!') ? comment(line) : line)).join('\n');
+  $('#ios-verify').innerHTML = renderVerify(verify, info);
+  view.classList.toggle('lab-other', Boolean(info.other));
+  $('#ios-output-title').textContent = pane !== 'config' ? t('{name} checks', { name: info.hostname })
+    : info.other ? t('{name} setup', { name: info.hostname }) : t('{name} configuration', { name: info.hostname });
 
   const warnings = [...info.warnings, ...checks.devices.get(info.id)];
   const list = $('#ios-warnings');
@@ -425,15 +585,26 @@ function output() {
     for (const end of [lab.links[i].a, lab.links[i].b]) {
       if (problems.has(end) && result.notes.some((n) => n.level === 'bad')) problems.set(end, problems.get(end) + 1);
     }
-    const node = document.getElementById(`ios-link-${i}-status`);
-    if (node) node.innerHTML = result.notes.map((n) => `<li class="${n.level}">${esc(tm(n.text))}</li>`).join('');
   });
+  lastChecks = checks;
+  fillLinkStatus();
   const general = $('#ios-lab-warnings');
   general.hidden = !checks.general.length;
   general.innerHTML = checks.general.map((w) => `<li>${esc(tm(w))}</li>`).join('');
   renderTabs(problems);
   renderNav(counts);
+  topo.render({ lab, infos, checks, problems });
+  renderTopoDetail();
   save({ lab, ios: undefined });
+}
+
+let lastChecks = null;
+function fillLinkStatus() {
+  lastChecks?.links.forEach((result, i) => {
+    const html = result.notes.map((n) => `<li class="${n.level}">${esc(tm(n.text))}</li>`).join('');
+    const node = document.getElementById(`ios-link-${i}-status`);
+    if (node) node.innerHTML = html;
+  });
 }
 
 function selectDevice(id, { focusTab = false } = {}) {
@@ -497,9 +668,9 @@ view.addEventListener('input', (event) => {
     if (target.type === 'radio' && !target.checked) return;
     const device = current();
     if (key === 'type' && value !== device.type) {
-      const wasDefault = /^[RS]\d+$/.test(device.hostname.trim());
+      const wasDefault = new RegExp(`^${NAME_PREFIX[device.type] || 'Device'}\\d+$`, 'i').test(device.hostname.trim());
       device.type = value;
-      if (wasDefault && (value === 'router') !== device.hostname.trim().startsWith('R')) device.hostname = '';
+      if (wasDefault) device.hostname = '';
       if (!device.hostname) device.hostname = nextName(value);
       renderDevice();
     } else {
@@ -565,6 +736,7 @@ function onClick(event) {
     const index = Number(remove.dataset.index);
     if (kind === 'links') {
       lab.links.splice(index, 1);
+      topo.selectLink(null);
       renderLinks();
     } else {
       current()[kind].splice(index, 1);
@@ -665,6 +837,8 @@ function readPaste(mode) {
   if (mode === 'replace') {
     const target = current();
     device.id = target.id;
+    device.x = target.x;
+    device.y = target.y;
     lab.devices[lab.devices.indexOf(target)] = device;
     renderLinks();
     selectDevice(device.id);
@@ -682,6 +856,8 @@ $('#ios-paste-replace').addEventListener('click', () => readPaste('replace'));
 $('#ios-paste-add').addEventListener('click', () => readPaste('add'));
 
 /* Opening a Packet Tracer lab */
+
+const PT_CABLES = { eStraightThrough: 'straight', eCrossOver: 'cross', eFiber: 'fiber', eConsole: 'console', eRollOver: 'console', eCoaxial: 'coax', ePhone: 'phone' };
 
 const devicesText = (n) => (n === 1 ? t('{n} device', { n }) : t('{n} devices', { n }));
 const cablesText = (n) => (n === 1 ? t('{n} cable', { n }) : t('{n} cables', { n }));
@@ -709,8 +885,17 @@ async function importPkt(file) {
   const others = [];
   for (const source of pt.devices) {
     const type = builderType(source.kind);
-    if (!type || !source.config.trim()) {
-      if (!/^power distribution/i.test(source.kind)) others.push(source);
+    if (!type) continue;
+    if (!isIos(type)) {
+      // PCs, servers, wireless devices and the rest keep Packet Tracer's name.
+      const device = normalizeDevice({ ...blankDevice(type, ''), ...source.settings, hostname: source.name.trim() || nextName(type) });
+      Object.assign(device, { x: source.x, y: source.y, ptKind: source.kind, ptModel: source.model });
+      idByRef.set(source.ref, device.id);
+      devices.push(device);
+      continue;
+    }
+    if (!source.config.trim()) {
+      others.push(source);
       continue;
     }
     let result;
@@ -733,6 +918,7 @@ async function importPkt(file) {
       items = [`Named ${label}, because another device is already called ${device.hostname}.`, ...items];
       device.hostname = label;
     }
+    Object.assign(device, { x: source.x, y: source.y, ptKind: source.kind, ptModel: source.model });
     idByRef.set(source.ref, device.id);
     devices.push(device);
     if (items.length) notes.push({ name: device.hostname, items });
@@ -744,9 +930,17 @@ async function importPkt(file) {
 
   const links = pt.links
     .filter((l) => idByRef.has(l.from) && idByRef.has(l.to))
-    .map((l) => ({ ...BLANK_ROW.links, a: idByRef.get(l.from), ai: shortInterface(l.fromPort), b: idByRef.get(l.to), bi: shortInterface(l.toPort) }));
+    .map((l) => ({ ...BLANK_ROW.links, a: idByRef.get(l.from), ai: shortInterface(l.fromPort), b: idByRef.get(l.to), bi: shortInterface(l.toPort), cable: PT_CABLES[l.cable] || (/^eSerial/.test(l.cable) ? 'serial' : ''), dce: idByRef.get(l.dce) || '' }));
 
   removed = { lab: clone(lab) };
+  // Added devices go to the right of the ones already drawn, in their own layout.
+  const placed = lab.devices.filter((d) => Number.isFinite(d.x));
+  const fresh = devices.filter((d) => Number.isFinite(d.x));
+  if (add && placed.length && fresh.length) {
+    const dx = Math.max(...placed.map((d) => d.x)) + 180 - Math.min(...fresh.map((d) => d.x));
+    const dy = Math.min(...placed.map((d) => d.y)) - Math.min(...fresh.map((d) => d.y));
+    for (const d of fresh) { d.x += dx; d.y += dy; }
+  }
   if (add) {
     lab.devices.push(...devices);
     lab.links.push(...links);
@@ -754,6 +948,8 @@ async function importPkt(file) {
     lab.devices = devices;
     lab.links = links;
   }
+  lab.imported = file.name;
+  showLabCheck();
   const bar = $('#ios-undo');
   $('span', bar).textContent = add ? t('Added the devices from {name}.', { name: file.name }) : t('Opened {name}.', { name: file.name });
   bar.hidden = false;
@@ -768,6 +964,75 @@ async function importPkt(file) {
     others.length ? `<p class="hint">${skipped}</p>` : ''}${
     notes.length ? `<ul>${notes.map((n) => `<li><strong>${esc(n.name)}</strong>: ${n.items.map((item) => esc(tm(item))).join(' ')}</li>`).join('')}</ul>` : ''}`);
 }
+
+/* Checking the whole lab, once a Packet Tracer file is open */
+
+// Comment lines in a fix are Packet Tracer menus and notes, translated here.
+const fixLines = (lines) => lines.map((line) => (line.startsWith('!') && line.length > 2 ? `! ${tm(line.slice(2))}` : line));
+const codeHtml = (lines) => lines.map((line) => (line.startsWith('!') ? `<span class="c">${esc(line)}</span>` : esc(line))).join('\n');
+const problemsText = (n) => (n === 1 ? t('1 possible problem') : t('{n} possible problems', { n }));
+let report = null;
+
+function showLabCheck() {
+  report = null;
+  $('#ios-check').hidden = !lab.imported;
+  $('#ios-check-out').innerHTML = '';
+  $('#ios-check-run span').textContent = t('Check the lab');
+}
+
+function runLabCheck() {
+  const infos = lab.devices.map((d) => analyze(d));
+  report = reviewLab(lab, infos, checkLab(lab, infos));
+  const byId = new Map(lab.devices.map((d) => [d.id, d]));
+  const fixHtml = (fix) => `<div class="check-fix"><span>${esc(t(fix.cli ? 'On {name}:' : 'In {name}:', { name: fix.name }))}</span><pre class="code">${codeHtml(fixLines(fix.lines))}</pre></div>`;
+  const items = (list) => `<ul class="warnings">${list.map((it) => `<li>${esc(tm(it.text))}${(it.fix || []).map(fixHtml).join('')}</li>`).join('')}</ul>`;
+  const parts = [];
+  if (!report.count) {
+    parts.push(`<p class="check-summary ok">${esc(t('Nothing to flag: every check passed on {devices} and {cables}.', { devices: devicesText(lab.devices.length), cables: cablesText(lab.links.length) }))}</p>`);
+  } else {
+    parts.push(`<p class="check-summary">${esc(problemsText(report.count))}.${report.fixes.length ? ` ${esc(t('The fixes are at the end, device by device.'))}` : ''}</p>`);
+  }
+  if (report.devices.length) {
+    parts.push(`<section class="check-section"><h5 class="sub-title">${esc(t('Devices'))}</h5>${report.devices.map(({ info, items: list }) => {
+      const section = list.map((it) => sectionOf(it.text, info.type)).find(Boolean) || (HOST_TYPES.includes(info.type) ? 'host' : 'basics');
+      return `<div class="check-group"><button type="button" class="check-open" data-device="${esc(info.id)}" data-section="${esc(section)}">${esc(info.hostname)} <span>${esc(typeName(info.type))}</span></button>${items(list)}</div>`;
+    }).join('')}</section>`);
+  }
+  if (report.links.length) {
+    const end = (id, port) => `${byId.get(id)?.hostname || '?'} ${port}`;
+    parts.push(`<section class="check-section"><h5 class="sub-title">${esc(t('Cables'))}</h5>${report.links.map(({ link, items: list }) => `<div class="check-group"><button type="button" class="check-open" data-section="links">${esc(end(link.a, link.ai))} – ${esc(end(link.b, link.bi))}</button>${items(list)}</div>`).join('')}</section>`);
+  }
+  if (report.general.length) parts.push(`<section class="check-section"><h5 class="sub-title">${esc(t('Whole lab'))}</h5>${items(report.general)}</section>`);
+  if (report.fixes.length) {
+    parts.push(`<section class="check-section"><h5 class="sub-title">${esc(t('Fixes'))}</h5><p class="hint">${esc(t('Paste each block into that device\'s CLI. For PCs, servers and wireless devices, change the settings shown in their own windows.'))}</p>${report.fixes.map((fix, i) => {
+      const lines = fixLines(fix.lines);
+      const shown = fix.cli && lab.wrap ? ['enable', 'configure terminal', ...lines, 'end', 'write memory'] : lines;
+      return `<div class="check-fix-block"><div class="check-fix-head"><strong>${esc(fix.name)}</strong>${fix.cli ? `<button class="button small" type="button" data-copy-fix="${i}"><span>${esc(t('Copy'))}</span></button>` : ''}</div><pre class="code">${codeHtml(shown)}</pre></div>`;
+    }).join('')}</section>`);
+  }
+  if (report.count) parts.push(`<p class="hint">${esc(t('After changing anything, check again.'))}</p>`);
+  $('#ios-check-out').innerHTML = parts.join('');
+  $('#ios-check-run span').textContent = t('Check again');
+}
+
+$('#ios-check-run').addEventListener('click', runLabCheck);
+$('#ios-check-out').addEventListener('click', (event) => {
+  const open = event.target.closest('.check-open');
+  if (open) {
+    if (open.dataset.device && lab.devices.some((d) => d.id === open.dataset.device)) {
+      selectDevice(open.dataset.device);
+      showSection(open.dataset.section, { focus: true });
+    } else if (!open.dataset.device) showSection('links', { focus: true });
+    return;
+  }
+  const copy = event.target.closest('[data-copy-fix]');
+  if (copy && report) {
+    const fix = report.fixes[Number(copy.dataset.copyFix)];
+    const lines = fixLines(fix.lines);
+    copyText((lab.wrap ? ['enable', 'configure terminal', ...lines, 'end', 'write memory'] : lines).join('\n'), copy);
+  }
+});
+showLabCheck();
 
 $('#ios-pkt-file').addEventListener('change', (event) => {
   const [file] = event.target.files;
@@ -813,7 +1078,7 @@ $('#ios-copy').addEventListener('click', (event) => {
 
 export function importFromVlsm(allocations) {
   let target = current();
-  if (target.type === 'switch') target = lab.devices.find((d) => d.type === 'router');
+  if (!['router', 'l3switch'].includes(target.type)) target = lab.devices.find((d) => d.type === 'router');
   if (!target) {
     target = blankDevice('router', nextName('router'));
     lab.devices.push(target);
@@ -839,6 +1104,7 @@ export function show() {
 
 export function init({ vlsmAllocations } = {}) {
   if (vlsmAllocations) getVlsm = vlsmAllocations;
+  for (const group of $$('#ios-type optgroup')) group.label = t(group.label);
   renderDevice();
   renderLinks();
   output();

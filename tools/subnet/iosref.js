@@ -1,5 +1,5 @@
 // Searchable IOS command reference.
-import { $, esc } from './ui.js';
+import { $, esc, tally } from './ui.js';
 import { t, lang } from './i18n.js';
 
 export const MODES = {
@@ -305,7 +305,7 @@ export function init() {
   select.innerHTML = `<option value="">${esc(t('All topics'))}</option>${TOPICS.map((name) => `<option>${esc(name)}</option>`).join('')}`;
   const draw = () => {
     const found = search(input.value, select.value);
-    countNode.textContent = found.length === COMMANDS.length ? t('{n} commands', { n: found.length }) : t('{n} of {total} commands', { n: found.length, total: COMMANDS.length });
+    countNode.innerHTML = tally(found.length === COMMANDS.length ? t('{n} commands', { n: found.length }) : t('{n} of {total} commands', { n: found.length, total: COMMANDS.length }));
     if (!found.length) {
       out.innerHTML = `<p class="hint empty-list">${esc(t('Nothing matches. Try fewer words, or a command such as ospf, trunk or nat.'))}</p>`;
       return;

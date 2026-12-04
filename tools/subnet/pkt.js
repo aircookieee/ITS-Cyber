@@ -245,21 +245,120 @@ function section(xml, tag, from = 0) {
   return end < 0 ? null : { start: open + tag.length + 2, end };
 }
 
+const KINDS = {
+  router: 'router', switch: 'switch', multilayerswitch: 'l3switch',
+  pc: 'pc', laptop: 'laptop', server: 'server', printer: 'printer', ipphone: 'phone',
+  tablet: 'mobile', tabletpc: 'mobile', pda: 'mobile', smartphone: 'mobile',
+  hub: 'hub', repeater: 'hub', accesspoint: 'ap',
+  wirelessrouter: 'wrouter', wirelessrouternewgeneration: 'wrouter', homerouter: 'wrouter', homegateway: 'wrouter',
+  asa: 'firewall', cloud: 'cloud',
+};
+
 /**
- * The lab builder type for a Packet Tracer device type, or '' when the
- * builder doesn't configure it (PCs, servers, wireless routers, firewalls).
+ * The lab builder type for a Packet Tracer device type: 'other' for the ones
+ * it only shows in the topology, '' for the power distribution device that
+ * every lab holds.
  */
 export function builderType(kind) {
   const k = kind.toLowerCase().replace(/[\s_-]/g, '');
-  if (k === 'router') return 'router';
-  if (k === 'switch') return 'switch';
-  if (k === 'multilayerswitch') return 'l3switch';
-  return '';
+  if (k === 'powerdistributiondevice') return '';
+  return KINDS[k] || 'other';
+}
+
+/* ---------- PCs, servers and wireless devices ---------- */
+
+const tag = (body, name) => {
+  const m = body.match(new RegExp(`<${name}>([^<]*)</${name}>`));
+  return m ? unescapeXml(m[1]).trim() : '';
+};
+const real = (address) => (address && address !== '0.0.0.0' ? address : '');
+const prefixOf = (mask) => {
+  const parts = mask.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !(n >= 0 && n <= 255))) return null;
+  const bits = parts.reduce((n, part) => n * 256 + part, 0).toString(2).padStart(32, '0');
+  return /^1*0*$/.test(bits) ? bits.indexOf('0') < 0 ? 32 : bits.indexOf('0') : null;
+};
+const cidr = (address, mask) => {
+  const prefix = prefixOf(mask);
+  return real(address) && prefix !== null ? `${address}/${prefix}` : real(address);
+};
+// Packet Tracer numbers the Wi-Fi security modes: 0 and 1 are open, 5 and
+// up log users in through RADIUS (WPA2 Enterprise).
+const security = (auth) => {
+  const n = Number(auth);
+  return n >= 5 ? 'wpa2e' : n >= 3 ? 'wpa2' : n === 2 ? 'wep' : 'open';
+};
+
+/**
+ * The settings of a device the lab builder sets up without IOS commands,
+ * read from its <DEVICE> element, as fields of a lab builder device.
+ */
+export function otherSettings(body, type) {
+  const out = {};
+  if (['pc', 'laptop', 'server', 'printer', 'mobile'].includes(type)) {
+    const ports = (body.match(/<PORT>[\s\S]*?<\/PORT>/g) || []).filter((p) => !/<TYPE>eBluetooth</.test(p));
+    const nic = ports.find((p) => real(tag(p, 'IP')) || tag(p, 'PORT_DHCP_ENABLE') === 'true') || ports[0] || '';
+    out.ipMode = tag(nic, 'PORT_DHCP_ENABLE') === 'true' ? 'dhcp' : 'static';
+    out.ipv4 = out.ipMode === 'static' ? cidr(tag(nic, 'IP'), tag(nic, 'SUBNET')) : '';
+    out.gateway = real(tag(body, 'GATEWAY'));
+    out.dns = real(body.match(/<DNS_CLIENT>\s*<SERVER_IP>([^<]*)</)?.[1]?.trim() || '');
+    const v6 = nic.match(/<IPV6_ADDRESS>\s*<ADDRESS>([^<]+)<\/ADDRESS>\s*<PREFIX>(\d+)<\/PREFIX>/);
+    if (tag(nic, 'IPV6_ADDRESS_AUTOCONFIG') === 'true' || tag(nic, 'IPV6_PORT_DHCP_ENABLED') === 'true') out.ip6Mode = 'auto';
+    else if (v6) {
+      out.ip6Mode = 'static';
+      out.ipv6 = `${v6[1].toLowerCase()}/${v6[2]}`;
+      out.gateway6 = tag(nic, 'IPV6_PORT_GATEWAY').toLowerCase();
+    }
+    if (/<TYPE>eHostWireless/.test(nic)) {
+      const profile = body.match(/<CURRENT_PROFILE>([\s\S]*?)<\/CURRENT_PROFILE>/)?.[1] || '';
+      out.ssid = tag(profile, 'SSID');
+      out.wifiSecurity = security(tag(profile, 'AUTHEN_TYPE'));
+      out.wifiKey = out.wifiSecurity === 'wep' ? tag(profile, 'WEP_KEY') : out.wifiSecurity === 'wpa2' ? tag(profile, 'WPA_PSK') || tag(profile, 'PASSPHRASE') : '';
+      if (out.wifiSecurity === 'wpa2e') {
+        out.eapUser = tag(profile, 'WPA_EAP_USERID');
+        out.eapPassword = tag(profile, 'WPA_EAP_PASSWORD');
+      }
+    }
+    if (type === 'server') {
+      const service = body.match(/<DHCP_SERVER>\s*<ENABLED>1<\/ENABLED>([\s\S]*?)<\/POOLS>/)?.[1] || '';
+      out.srvPools = (service.match(/<POOL>[\s\S]*?<\/POOL>/g) || []).map((pool) => ({
+        name: tag(pool, 'NAME'),
+        gateway: real(tag(pool, 'DEFAULT_ROUTER')),
+        dns: real(tag(pool, 'DNS_SERVER')),
+        start: cidr(tag(pool, 'START_IP'), tag(pool, 'MASK')),
+        max: tag(pool, 'MAX_USERS'),
+      }));
+    }
+  }
+  if (type === 'ap' || type === 'wrouter') {
+    const wifi = body.match(/<WIRELESS_SERVER>([\s\S]*?)<\/WIRELESS_SERVER>/)?.[1] || '';
+    out.ssid = tag(wifi, 'SSID');
+    out.wifiSecurity = security(tag(wifi, 'AUTHEN_TYPE'));
+    out.wifiKey = out.wifiSecurity === 'wep' ? tag(wifi, 'KEY') : out.wifiSecurity === 'wpa2' ? tag(wifi, 'KEY') || tag(wifi, 'PASSWORD') : '';
+    if (out.wifiSecurity === 'wpa2e') {
+      out.radiusServer = real(tag(wifi, 'USERID'));
+      out.radiusSecret = tag(wifi, 'PASSWORD');
+    }
+  }
+  if (type === 'wrouter') {
+    out.wanMode = tag(body, 'INTERNET_CONNECTION_TYPE') === '1' ? 'static' : 'dhcp';
+    if (out.wanMode === 'static') {
+      out.wanIp = cidr(tag(body, 'INTERNET_IP_ADDRESS'), tag(body, 'INTERNET_SUBNET_MASK'));
+      out.gateway = real(tag(body, 'DEFAULT_GATEWAY'));
+    }
+    out.lanIp = cidr(tag(body, 'LAN_IP_ADDRESS'), tag(body, 'LAN_SUBNET_MASK')) || '192.168.0.1/24';
+    out.lanDhcp = !/<DHCP_SERVER>\s*<ENABLED>0</.test(body);
+    out.lanDhcpStart = tag(body, 'START_IP') || '100';
+    out.lanDhcpMax = tag(body, 'MAX_USERS') || '50';
+  }
+  return out;
 }
 
 /**
  * Lists the devices and cables of a decoded lab:
- * { version, devices: [{ ref, name, kind, model, config }], links: [{ from, fromPort, to, toPort, cable, dce }] }.
+ * { version, devices: [{ ref, name, kind, model, config, x, y, settings }], links: [{ from, fromPort, to, toPort, cable, dce }] }.
+ * `x` and `y` place the device in the logical view; `settings` holds the IP
+ * and Wi-Fi settings of PCs, servers and wireless devices.
  * `dce` is the ref of the device at the DCE end of a serial cable.
  * `config` is the running-config text, or '' for devices that have none (PCs, servers).
  */
@@ -280,12 +379,19 @@ export function readPktXml(xml) {
       const re = /<LINE>([^<]*)<\/LINE>|<LINE\/>/g;
       for (let m; (m = re.exec(body));) lines.push(unescapeXml(m[1] ?? ''));
     }
+    const kind = firstText(xml, 'TYPE', at, end) || '';
+    const body = xml.slice(at, end);
+    const place = body.match(/<LOGICAL>\s*<X>([^<]*)<\/X>\s*<Y>([^<]*)<\/Y>/);
+    const type = builderType(kind);
     devices.push({
       ref: firstText(xml, 'SAVE_REF_ID', at, end) || '',
       name: firstText(xml, 'NAME', at, end) || '',
-      kind: firstText(xml, 'TYPE', at, end) || '',
+      kind,
       model: unescapeXml(typeTag.match(/model="([^"]*)"/)?.[1] || ''),
       config: lines.join('\n'),
+      x: place ? Number(place[1]) : null,
+      y: place ? Number(place[2]) : null,
+      settings: ['router', 'switch', 'l3switch', ''].includes(type) ? {} : otherSettings(body, type),
     });
     at = xml.indexOf('<DEVICE>', end);
   }

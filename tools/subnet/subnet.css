@@ -120,6 +120,9 @@ fieldset.field legend { padding: 0 0 0 16px; margin-bottom: 8px; }
 .facts-head .section-title { flex: 1; margin-bottom: 0; }
 .table-head { margin: 28px 0 12px; }
 .table-head > :last-child { margin-left: auto; }
+.table-head > .table-count { margin-right: auto; }
+.table-head > .table-count + :last-child { margin-left: 0; }
+.tally { font-weight: 500; font-size: 15px; color: #fff1f7; font-variant-numeric: tabular-nums; }
 .note {
   margin-bottom: 16px;
   padding: 12px 20px;
@@ -141,7 +144,7 @@ fieldset.field legend { padding: 0 0 0 16px; margin-bottom: 8px; }
 }
 .facts > div { min-width: 0; padding: 14px 20px; background: #1e1725; }
 .facts dt { font-size: 13px; color: var(--text-3); }
-.facts dd { margin: 2px 0 0; font-family: var(--mono); font-size: 16px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; color: #fff1f7; }
+.facts dd { margin: 2px 0 0; font-family: var(--mono); font-size: 16px; font-variant-numeric: tabular-nums; overflow-wrap: break-word; color: #fff1f7; }
 .facts dd small { font-family: var(--round); font-size: 13px; color: var(--text-3); }
 .facts dd.sans { font-family: var(--round); }
 .facts .lead { background: #261c2d; }
@@ -218,7 +221,7 @@ table { width: 100%; border-collapse: collapse; }
 .requests th:first-child, .requests td:first-child { padding-left: 16px; }
 .requests td { padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .requests tbody tr:last-child td { border-bottom: 0; }
-.requests .input { min-height: 38px; padding: 4px 16px; font-size: 14px; border-radius: 19px; }
+.requests .input { min-height: 38px; padding: 4px 12px; font-size: 14px; border-radius: 8px; }
 .requests td:nth-child(1) { min-width: 180px; }
 .requests td:nth-child(2) { width: 150px; min-width: 110px; }
 .requests td:nth-child(3) { width: 210px; min-width: 150px; }
@@ -379,6 +382,19 @@ table { width: 100%; border-collapse: collapse; }
 .nav-group { display: flex; flex-direction: column; gap: 4px; }
 .nav-label { position: relative; margin: 0 0 4px 8px; padding-left: 14px; font-size: 13px; color: var(--pink); }
 .nav-label::before { content: ''; position: absolute; left: 0; top: 0.68em; width: 6px; height: 6px; border-radius: 50%; background: #fff1f4; box-shadow: 0 0 5px #ffe7f7; }
+/* A group's name folds it down to that name. */
+.nav-fold { display: flex; align-items: center; gap: 6px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 13px; line-height: inherit; color: var(--pink); text-align: left; cursor: pointer; transition: color 140ms var(--ease); }
+.nav-fold:hover { color: #fff1f7; }
+.nav-fold:focus-visible { outline: 2px solid #fff2fb; outline-offset: 2px; }
+.fold-mark { flex: none; width: 13px; height: 13px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: rotate 160ms var(--ease), opacity 140ms var(--ease); }
+.nav-fold:hover .fold-mark, .nav-fold:focus-visible .fold-mark, .folded .fold-mark { opacity: 0.8; }
+.folded .fold-mark { rotate: -90deg; }
+/* The highlighted link of a view with a sub-menu folds that menu. */
+.sidebar a.has-sub[aria-expanded='false'] + .lab-nav { display: none; }
+@media (min-width: 961px) {
+  /* Everything in it, the highlighted link and the lab's devices and sections included. */
+  .nav-group.folded > a, .nav-group.folded > .lab-nav { display: none; }
+}
 .sidebar a {
   display: flex;
   align-items: center;
@@ -475,34 +491,48 @@ table { width: 100%; border-collapse: collapse; }
 
 /* The sidebar's collapse button, and the folded rail of icons. */
 .sidebar { max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #6e5973 transparent; }
-.sidebar-toggle.button.icon { align-self: flex-start; width: 30px; min-height: 30px; margin: -8px 0 -6px 6px; }
+/* Centred on the icon column below it (12 + 16 + 8 = 36px from the edge). */
+.sidebar-toggle.button.icon { align-self: flex-start; width: 30px; min-height: 30px; margin: -8px 0 -6px 9px; }
+/* A bare arrow: no pill or ring around it, just brighter on hover. */
+.sidebar-toggle.button.icon { border: 0; background: none; box-shadow: none; color: var(--text-3); transition: color 140ms var(--ease); }
+.sidebar-toggle.button.icon:hover { background: none; color: #fff1f7; }
+.sidebar-toggle.button.icon:active { transform: none; }
+.sidebar-toggle svg { width: 18px; height: 18px; }
 .sidebar-toggle svg { transition: rotate 200ms var(--ease); }
 @media (min-width: 961px) {
   .tool-layout { transition: grid-template-columns 200ms var(--ease); }
-  .tool-layout.sidebar-collapsed { grid-template-columns: 60px minmax(0, 1fr); }
-  /* The rail keeps every row at the height and place it has when open; only the words go. */
-  .sidebar-collapsed .sidebar { padding-left: 6px; padding-right: 6px; overflow-x: hidden; }
-  .sidebar-collapsed .sidebar-toggle.button.icon { align-self: center; margin-left: 0; }
+  /* The rail keeps every row at the height and place it has when open; only
+     the words go. Items stay on the open sidebar's left edge rather than being
+     centred, so icons don't slide while the column narrows: 12px padding, a
+     48px pill with the icon 16px in, 12px padding again = 74px (with borders). */
+  .tool-layout.sidebar-collapsed { grid-template-columns: 74px minmax(0, 1fr); }
+  .sidebar-collapsed .sidebar { overflow-x: hidden; }
   .sidebar-collapsed .sidebar-toggle svg { rotate: 180deg; }
-  .sidebar-collapsed .nav-group, .sidebar-collapsed .lab-nav, .sidebar-collapsed .device-list, .sidebar-collapsed .section-nav,
-  .sidebar-collapsed .lab-add, .sidebar-collapsed .add-menu { align-items: center; }
   .sidebar-collapsed .nav-text, .sidebar-collapsed .section-name, .sidebar-collapsed .tab-type, .sidebar-collapsed .add-device span,
   .sidebar-collapsed .all-tools span, .sidebar-collapsed .add-choice span, .sidebar-collapsed .lang-switch span { display: none; }
-  /* Group names shrink to their dot; the lab's own labels to a short rule. */
-  .sidebar-collapsed .nav-label { align-self: center; width: 6px; margin-left: 0; margin-right: 0; padding-left: 0; overflow: hidden; color: transparent; white-space: nowrap; }
-  .sidebar-collapsed .lab-nav .nav-label { width: 18px; }
+  /* Group names stay, small and centred over their icons (Packet Tracer as
+     PT); the lab's own labels shrink to a short rule. */
+  .sidebar-collapsed .nav-label { width: 48px; margin-left: 0; margin-right: 0; padding-left: 0; overflow: hidden; font-size: 11.5px; text-align: center; white-space: nowrap; }
+  .sidebar-collapsed .nav-label::before { display: none; }
+  .sidebar-collapsed .nav-fold { justify-content: center; }
+  .sidebar-collapsed .fold-mark { display: none; }
+  /* A folded group's name dims on the rail, where there is no arrow. */
+  .sidebar-collapsed .folded > .nav-fold { color: var(--text-3); }
+  .sidebar-collapsed .nav-label[data-short] { font-size: 0; }
+  .sidebar-collapsed .nav-label[data-short]::after { content: attr(data-short); font-size: 11.5px; }
+  .sidebar-collapsed .lab-nav .nav-label { width: 18px; margin-left: 15px; color: transparent; }
   .sidebar-collapsed .lab-nav .nav-label::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid rgb(110 89 115 / 80%); }
   .sidebar-collapsed .lab-nav { margin-left: 0; padding-left: 0; border-left: 0; }
   .sidebar-collapsed .device-settings { margin-left: 0; padding-left: 0; border-left: 0; }
-  .sidebar-collapsed .sidebar a, .sidebar-collapsed .section-link, .sidebar-collapsed .add-device, .sidebar-collapsed .add-choice { justify-content: center; width: 40px; padding: 0; }
-  .sidebar-collapsed .add-device { align-self: center; }
+  .sidebar-collapsed .sidebar a, .sidebar-collapsed .section-link { width: 48px; padding: 0 16px; }
+  .sidebar-collapsed .add-device, .sidebar-collapsed .add-choice { justify-content: center; width: 48px; padding: 0; }
   .sidebar-collapsed .add-choice { text-align: center; }
   .sidebar-collapsed .add-choice::after { content: attr(data-short); }
   .sidebar-collapsed .section-warn, .sidebar-collapsed .device-tab .tab-warn { position: absolute; top: 4px; right: 4px; min-width: 8px; height: 8px; padding: 0; font-size: 0; line-height: 0; box-shadow: none; background: var(--bad); }
-  .sidebar-collapsed .device-tab { justify-content: center; width: 44px; padding-left: 0; padding-right: 0; }
+  .sidebar-collapsed .device-tab { justify-content: center; width: 48px; padding-left: 0; padding-right: 0; }
   .sidebar-collapsed .tab-name { max-width: 40px; overflow: hidden; font-size: 12px; text-overflow: clip; white-space: nowrap; text-align: center; }
   /* One button: the language not in use. */
-  .sidebar-collapsed .lang-switch { align-self: center; width: 40px; }
+  .sidebar-collapsed .lang-switch { align-self: flex-start; width: 48px; }
   .sidebar-collapsed .lang-switch button { padding: 0; }
   .sidebar-collapsed .lang-switch button[aria-pressed='true'] { display: none; }
   .sidebar-collapsed .lang-switch button::after { content: attr(data-short); }
@@ -510,7 +540,16 @@ table { width: 100%; border-collapse: collapse; }
 
 /* The section being edited. */
 .lab-editor { min-width: 0; }
-.editor-head { margin-bottom: 20px; }
+.editor-head {
+  position: sticky;
+  top: -1px;
+  z-index: 5;
+  margin: 0 -14px 20px;
+  padding: 11px 14px 10px;
+  border-radius: 0 0 12px 12px;
+  transition: background-color 160ms var(--ease), box-shadow 160ms var(--ease);
+}
+.editor-head.stuck { background: rgb(30 23 37 / 84%); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: 0 1px 0 rgb(227 211 221 / 12%), 0 8px 18px rgb(8 5 12 / 35%); }
 .editor-device { margin: 0 0 4px; font-size: 13px; color: var(--pink); }
 .editor-title { margin: 0; font-size: 19px; line-height: 1.3; font-weight: 500; color: #fff1f7; letter-spacing: 0.02em; scroll-margin-top: 16px; }
 .editor-title:focus { outline: none; }
@@ -524,6 +563,30 @@ table { width: 100%; border-collapse: collapse; }
 .ios-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px 20px; margin-top: 16px; }
 .ios-grid .wide { grid-column: 1 / -1; }
 .check-list { display: flex; flex-direction: column; margin-top: 12px; }
+/* Choices that are each a whole feature (routing protocols): tiles with the
+   name first and what it covers under it. */
+.tile-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 10px; margin-top: 12px; }
+.tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 64px;
+  padding: 11px 60px 11px 14px;
+  border-radius: 12px;
+  background: #1e1725;
+  box-shadow: inset 0 0 0 1px rgb(110 89 115 / 55%);
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), box-shadow 140ms var(--ease);
+}
+.tile:hover { background: #2a2031; }
+.tile input[type='checkbox'] { position: absolute; top: 13px; right: 14px; }
+.tile input[type='checkbox']:focus-visible { outline: none; }
+.tile:has(input:focus-visible) { outline: 2px solid #fff2fb; outline-offset: 2px; }
+.tile:has(input:checked) { background: rgb(191 82 143 / 20%); box-shadow: inset 0 0 0 1px rgb(244 188 230 / 55%); }
+.tile-name { font-size: 15px; line-height: 1.3; color: #fff1f7; }
+.tile-text { font-size: 12.5px; line-height: 1.45; color: var(--text-3); }
+.tile:has(input:checked) .tile-text { color: var(--text-2); }
 .list { display: flex; flex-direction: column; gap: 12px; container-type: inline-size; }
 .list-card {
   position: relative;
@@ -541,7 +604,7 @@ table { width: 100%; border-collapse: collapse; }
 .list-card .field > .input { margin-top: auto; }
 /* Static routes: destination and next hop are addresses, the distance a number. */
 .list-card.route-card { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(72px, 0.45fr); }
-.list-card .input { min-height: 38px; padding: 4px 16px; font-size: 14px; border-radius: 19px; }
+.list-card .input { min-height: 38px; padding: 4px 12px; font-size: 14px; border-radius: 8px; }
 .list-card .check { min-height: 32px; font-size: 14px; }
 .list-card .remove { position: absolute; top: 12px; right: 12px; }
 @container (max-width: 560px) {
@@ -554,6 +617,20 @@ table { width: 100%; border-collapse: collapse; }
   .list-card .w2 { grid-column: auto; }
 }
 .empty-list { padding: 12px 0; }
+/* An empty list: what goes in it and the button to start it. The usual
+   button under the list waits until there is a row. */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 16px 20px 18px;
+  border: 1px dashed rgb(110 89 115 / 90%);
+  border-radius: 14px;
+}
+.empty-title { font-size: 15px; color: #fff1f7; }
+.empty-text { max-width: 40rem; margin-bottom: 12px; font-size: 13.5px; line-height: 1.55; color: var(--text-3); }
+.list:has(> .empty-state) + .list-actions { display: none; }
 .list-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
 #ios-import-msg:not(:empty) { margin-top: 12px; color: var(--pink); }
 
@@ -659,8 +736,8 @@ table { width: 100%; border-collapse: collapse; }
 #view-ios.dropping .lab-editor { outline: 2px dashed var(--pink); outline-offset: 6px; border-radius: 12px; }
 
 .list-card .w4 { grid-column: 1 / -1; }
-.list-card select.input { min-height: 38px; padding-top: 4px; padding-bottom: 4px; font-size: 14px; border-radius: 19px; }
-.list-card textarea.input { min-height: 96px; padding: 10px 16px; font-size: 13.5px; line-height: 1.65; border-radius: 16px; }
+.list-card select.input { min-height: 38px; padding-top: 4px; padding-bottom: 4px; font-size: 14px; border-radius: 8px; }
+.list-card textarea.input { min-height: 96px; padding: 8px 12px; font-size: 13.5px; line-height: 1.65; border-radius: 8px; }
 @container (max-width: 380px) {
   .list-card .w4 { grid-column: auto; }
 }
@@ -723,6 +800,9 @@ table { width: 100%; border-collapse: collapse; }
   .sidebar-toggle { display: none; }
   .sidebar a.all-tools { margin: 0; padding: 0 12px; }
   .nav-group a svg { display: none; }
+  /* Every group is shown in the stacked layout, so its name is only a label. */
+  .nav-fold { pointer-events: none; }
+  .fold-mark { display: none; }
   .lang-switch { align-self: flex-start; margin-top: 4px; }
   /* The lab builder's devices and sections wrap onto rows under Packet Tracer. */
   .nav-group:has(.lab-nav) { flex-wrap: wrap; overflow: visible; }
@@ -773,6 +853,14 @@ table { width: 100%; border-collapse: collapse; }
   .hexgrid { --cw: 8.2px; --dw: 5px; --row: 22px; font-size: 12px; }
 }
 .field-hint { margin: 8px 0 0; font-size: 13px; line-height: 1.5; }
+/* Settings most labs leave alone, folded under a disclosure. */
+.advanced { margin-top: 20px; }
+.advanced > summary { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; color: var(--pink); font-size: 15px; cursor: pointer; list-style: none; }
+.advanced > summary::-webkit-details-marker { display: none; }
+.advanced > summary::before { content: ''; width: 7px; height: 7px; border-right: 1.75px solid currentColor; border-bottom: 1.75px solid currentColor; rotate: -45deg; transition: rotate 160ms var(--ease); }
+.advanced[open] > summary::before { rotate: 45deg; }
+.advanced > summary:hover { color: #fff1f7; }
+.advanced > .ios-grid { margin-top: 8px; }
 
 /* A collapsed rail item's full name, drawn over the page from the same spot
    as if its pill grew (inside the scrolling sidebar it would be cut off). */
@@ -785,3 +873,107 @@ table { width: 100%; border-collapse: collapse; }
   .rail-flyout { animation: rail-grow 140ms var(--ease); }
   @keyframes rail-grow { from { clip-path: inset(0 calc(100% - var(--from)) 0 0 round var(--radius)); } to { clip-path: inset(0 0 0 0 round var(--radius)); } }
 }
+
+/* More device types: the Add device menu in two columns, by kind */
+.add-menu { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
+.add-group { grid-column: 1 / -1; margin: 8px 0 2px 12px; font-size: 11.5px; color: var(--text-3); }
+.add-group:first-child { margin-top: 2px; }
+.add-choice { padding: 0 10px; font-size: 13px; line-height: 1.2; }
+@media (min-width: 961px) {
+  .sidebar-collapsed .add-menu { grid-template-columns: 48px; }
+  .sidebar-collapsed .add-group { display: none; }
+  .sidebar-collapsed .add-choice { font-size: 11px; }
+}
+@media (max-width: 960px) {
+  .add-menu { display: flex; }
+  .add-group { flex: 1 1 100%; margin: 4px 0 0; }
+}
+.link-card .field.w2 { grid-column: span 2; }
+
+/* Devices set up outside the CLI have no enable/configure terminal wrapper. */
+.lab-other .ios-only { display: none; }
+
+/* Topology: the lab's logical view, on the whole width of the lab builder */
+.lab-wide .lab { grid-template-columns: minmax(0, 1fr); }
+.lab-wide .ios-output { display: none; }
+.topo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 12px; }
+.topo-bar .button { margin-left: auto; }
+.topo {
+  border: 2px solid #5a4a60;
+  border-radius: 14px;
+  background: radial-gradient(circle at 1px 1px, rgb(227 211 221 / 11%) 1px, transparent 0) 0 0 / 24px 24px, rgb(12 9 17 / 55%);
+  overflow: hidden;
+}
+.topo-svg { display: block; width: 100%; height: clamp(360px, 62vh, 700px); touch-action: none; user-select: none; -webkit-user-select: none; font-family: var(--round); }
+.topo-node { cursor: grab; outline: none; }
+.topo-svg.dragging, .topo-svg.dragging .topo-node { cursor: grabbing; }
+.topo-svg.connecting .topo-node { cursor: crosshair; }
+.topo-pad { fill: transparent; stroke: transparent; stroke-width: 1.5; transition: fill 140ms var(--ease); }
+.topo-node:hover .topo-pad { fill: rgb(102 89 107 / 35%); }
+.topo-node.selected .topo-pad { fill: rgb(191 82 143 / 26%); stroke: rgb(244 188 230 / 55%); }
+.topo-node.target .topo-pad { stroke: var(--pink); stroke-dasharray: 4 3; }
+.topo-node:focus-visible .topo-pad { stroke: #fff2fb; stroke-width: 2; }
+.topo-icon { fill: #2a2032; stroke: var(--pink); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.topo-icon .mark { fill: none; }
+.topo-node.end .topo-icon { stroke: var(--lilac); }
+.topo-name { fill: var(--text); font-size: 12.5px; text-anchor: middle; paint-order: stroke; stroke: #150f1b; stroke-width: 4px; stroke-linejoin: round; }
+.topo-warn circle { fill: var(--bad); stroke: #150f1b; stroke-width: 1.5; }
+.topo-warn text { fill: #2a0d18; font-size: 10.5px; font-weight: 700; text-anchor: middle; }
+.topo-line { fill: none; stroke: var(--text-2); stroke-width: 2; stroke-linejoin: round; }
+.topo-hit { fill: none; stroke: transparent; stroke-width: 14; cursor: pointer; }
+.topo-link:hover .topo-line { stroke: #fff1f7; }
+.topo-link.selected .topo-line { stroke: var(--pink); stroke-width: 3; }
+.cable-cross .topo-line { stroke-dasharray: 7 5; }
+.cable-serial .topo-line { stroke: #ff8f9a; }
+.cable-fiber .topo-line { stroke: #f2a65a; }
+.cable-console .topo-line { stroke: #8ec5ff; stroke-dasharray: 2 4; }
+.cable-coax .topo-line { stroke: #7fd3c4; }
+.cable-phone .topo-line { stroke: #d2bb74; }
+.topo-light { stroke: #150f1b; stroke-width: 1.5; pointer-events: none; }
+.topo-light.up { fill: var(--ok); }
+.topo-light.warn { fill: #f2c46d; }
+.topo-light.down { fill: #ff6b81; }
+.topo-light.idle { fill: var(--track); }
+.topo-port { fill: var(--text-3); font-family: var(--mono); font-size: 10.5px; paint-order: stroke; stroke: #150f1b; stroke-width: 3.5px; stroke-linejoin: round; pointer-events: none; }
+.topo-wifi { stroke: var(--lilac); stroke-width: 1.4; stroke-dasharray: 2 5; stroke-linecap: round; opacity: 0.75; }
+.topo-ghost { stroke: var(--pink); stroke-width: 2; stroke-dasharray: 6 4; pointer-events: none; }
+.topo-hint { margin-top: 10px; }
+.topo-detail { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--panel-line); border-radius: 12px; background: var(--panel); }
+.topo-detail[hidden] { display: none; }
+.topo-link-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.topo-end { font-weight: 500; color: var(--pink); }
+.topo-link-edit .input { width: 10em; min-height: 36px; padding: 4px 12px; font-size: 14px; border-radius: 8px; }
+.topo-link-edit select.input { width: auto; padding-right: 40px; }
+.topo-link-edit .button { margin-left: auto; }
+.topo-dash { width: 18px; height: 2px; border-radius: 1px; background: var(--text-3); }
+.topo-detail .link-status { margin-top: 10px; }
+.host-v6 { margin-top: 20px; }
+
+/* Lab builder: checking a whole lab after opening a .pkt file. */
+.lab-check { margin-top: 16px; }
+.lab-check-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.lab-check-bar .hint { flex: 1 1 260px; margin: 0; }
+.lab-check-out:empty { display: none; }
+.lab-check-out { margin-top: 14px; display: grid; gap: 18px; }
+.check-summary { margin: 0; color: #ffd3db; font-weight: 600; }
+.check-summary.ok { color: var(--ok); }
+.check-section { display: grid; gap: 10px; }
+.check-section .sub-title { margin: 0; }
+.check-group { display: grid; gap: 6px; }
+.check-open {
+  justify-self: start;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--pink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.check-open span { margin-left: 4px; color: var(--text-3); font-weight: 400; font-size: 13px; }
+.check-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+.check-fix { margin-top: 6px; display: grid; gap: 4px; }
+.check-fix > span { color: var(--text-2); font-size: 12px; }
+.check-fix .code, .check-fix-block .code { margin: 0; padding: 8px 12px; font-size: 12.5px; min-height: 0; max-height: none; white-space: pre-wrap; }
+.check-fix-block { display: grid; gap: 6px; }
+.check-fix-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }

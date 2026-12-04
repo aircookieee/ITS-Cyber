@@ -217,8 +217,16 @@ sup { font-size: 0.7em; line-height: 0; }
 }
 .button:hover { background: var(--control-hover); }
 .button:active { transform: scale(0.98); }
-.button.primary { border-color: transparent; background: var(--magenta); box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%); }
-.button.primary:hover { background: #cd5d9c; }
+/* The one main action of a view: magenta with an inner hairline frame and a
+   soft glow. */
+.button.primary {
+  border-color: transparent;
+  background: linear-gradient(180deg, #cf63a0, #b2457f);
+  box-shadow: inset 0 0 0 2px #b94b88, inset 0 0 0 3px rgb(255 231 246 / 60%), 0 0 14px rgb(240 120 190 / 32%);
+  color: #fff7fc;
+  transition: filter 140ms var(--ease), box-shadow 140ms var(--ease), transform 120ms var(--ease);
+}
+.button.primary:hover { background: linear-gradient(180deg, #cf63a0, #b2457f); filter: brightness(1.1); box-shadow: inset 0 0 0 2px #b94b88, inset 0 0 0 3px rgb(255 231 246 / 75%), 0 0 18px rgb(240 120 190 / 45%); }
 .button.small { min-height: 36px; padding: 0 16px; font-size: 14px; border-radius: 18px; }
 .button.icon { width: 36px; min-height: 36px; padding: 0; border-radius: 50%; }
 .button:disabled { opacity: 0.4; cursor: default; }
@@ -244,24 +252,25 @@ sup { font-size: 0.7em; line-height: 0; }
 .input {
   width: 100%;
   min-height: 44px;
-  padding: 8px 20px;
-  border: 1px solid rgb(225 200 237 / 70%);
-  border-radius: 22px;
-  background: rgb(33 24 44 / 85%);
+  padding: 8px 16px;
+  border: 2px solid #5a4a60;
+  border-radius: 10px;
+  background: rgb(12 9 17 / 55%);
   color: #fff0fa;
   font-size: 15px;
   transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
 }
 .input::placeholder { color: #8f7f8f; }
-.input:hover { background: #2a1f35; }
+.input:hover { border-color: #75617b; }
+.input:focus { border-color: #b996c4; background-color: rgb(12 9 17 / 75%); }
 .input:focus-visible { outline: 2px solid #fff2fb; outline-offset: 3px; }
 .input[aria-invalid='true'] { border-color: var(--bad); }
-textarea.input { border-radius: 18px; padding: 12px 20px; resize: vertical; line-height: 1.7; }
+textarea.input { border-radius: 10px; padding: 10px 16px; resize: vertical; line-height: 1.7; }
 select.input {
   appearance: none;
-  padding-right: 44px;
+  padding-right: 40px;
   background-image: linear-gradient(45deg, transparent 50%, var(--pink) 50%), linear-gradient(135deg, var(--pink) 50%, transparent 50%);
-  background-position: right 24px center, right 19px center;
+  background-position: right 20px center, right 15px center;
   background-size: 5px 5px;
   background-repeat: no-repeat;
   cursor: pointer;
@@ -314,6 +323,37 @@ select.input option { background: #241b2a; color: var(--text); }
 
 .check { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; color: var(--text); cursor: pointer; }
 .check input { width: 18px; height: 18px; margin: 0; accent-color: var(--magenta); }
+/* On/off settings are switches: a grey track, and magenta with the knob
+   to the right when on. Still real checkboxes underneath. */
+.check input[type='checkbox'], .tile input[type='checkbox'] {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  border-radius: 10px;
+  background: var(--track);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 40%);
+  cursor: pointer;
+  transition: background-color 160ms var(--ease);
+}
+.check input[type='checkbox']::before, .tile input[type='checkbox']::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #e6d6e2;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 45%);
+  transition: translate 160ms var(--ease), background-color 160ms var(--ease), box-shadow 160ms var(--ease);
+}
+.check input[type='checkbox']:hover, .tile:hover input[type='checkbox'] { background-color: var(--track-hover); }
+.check input[type='checkbox']:checked, .tile input[type='checkbox']:checked { background-color: var(--magenta); }
+.check input[type='checkbox']:checked::before, .tile input[type='checkbox']:checked::before { translate: 16px 0; background: #fff; box-shadow: 0 0 6px #f4a0e0, 0 0 1px #fff; }
+.check input[type='checkbox']:focus-visible { outline: 2px solid #fff2fb; outline-offset: 2px; }
 
 /* Slider: magenta fill, white knob. */
 .slider { height: 34px; margin: 0; background: transparent; appearance: none; cursor: pointer; }

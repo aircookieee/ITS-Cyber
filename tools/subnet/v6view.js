@@ -1,7 +1,7 @@
 // IPv6 calculator and subnetting views.
 import * as v6 from './ipv6.js';
 import { t, tm } from './i18n.js';
-import { $, $$, count, plural, mono, esc, saved, save, setMessage, showError, copyText, boundaryPosition, localized } from './ui.js';
+import { $, $$, count, plural, mono, esc, breakable, tally, saved, save, setMessage, showError, copyText, boundaryPosition, localized } from './ui.js';
 
 const ORDINAL = [t('1st'), t('2nd'), t('3rd'), t('4th'), t('5th'), t('6th'), t('7th'), t('8th')];
 const PREFIX_HINT = t('/0 to /128');
@@ -275,7 +275,7 @@ function render() {
   $('#v6-facts').innerHTML = list.map((fact) => `
     <div class="${[fact.lead ? 'lead' : '', fact.wide ? 'wide' : ''].join(' ').trim()}">
       <dt>${esc(fact.label)}</dt>
-      <dd${fact.sans ? ' class="sans"' : ''}>${esc(fact.value).replace(/\^(\d+)/, '<sup>$1</sup>')}${fact.small ? ` <small>${esc(fact.small)}</small>` : ''}</dd>
+      <dd${fact.sans ? ' class="sans"' : ''}>${(fact.sans ? esc(fact.value) : breakable(fact.value)).replace(/\^(\d+)/, '<sup>$1</sup>')}${fact.small ? ` <small>${esc(fact.small)}</small>` : ''}</dd>
     </div>`).join('');
   const note = $('#v6-note');
   note.hidden = !type.note;
@@ -365,7 +365,7 @@ function renderSplit() {
   $('#v6split-summary').innerHTML = summary;
 
   const shown = split.count < BigInt(LIMIT) ? Number(split.count) : LIMIT;
-  $('#v6split-count').textContent = BigInt(shown) < split.count ? t('Showing the first {shown} of {total} subnets', { shown: count(shown), total: big(split.count) }) : plural(split.count, t('subnet'), t('subnets'));
+  $('#v6split-count').innerHTML = tally(BigInt(shown) < split.count ? t('Showing the first {shown} of {total} subnets', { shown: count(shown), total: big(split.count) }) : plural(split.count, t('subnet'), t('subnets')));
   let rows = '';
   for (let i = 0; i < shown; i++) {
     const s = split.at(i);

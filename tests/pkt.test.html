@@ -26,7 +26,10 @@ eq('twofish I=3', hex(twofish(unhex('9f589f5cf6122c32b6bfec2f2ae8c35a'))(c2.slic
 
 eq('builder type router', builderType('Router'), 'router');
 eq('builder type l3 switch', builderType('MultiLayerSwitch'), 'l3switch');
-eq('builder type pc', builderType('Pc'), '');
+eq('builder type pc', builderType('Pc'), 'pc');
+eq('builder type wireless router', builderType('WirelessRouterNewGeneration'), 'wrouter');
+eq('builder type unknown', builderType('Sniffer'), 'other');
+eq('builder type power', builderType('Power Distribution Device'), '');
 
 // A small hand-written lab, to pin down the XML reading without a file.
 const xml = `<PACKETTRACER5><VERSION>9.0.1.0858</VERSION><NETWORK><DEVICES>
@@ -60,12 +63,28 @@ for (const [file, expected] of Object.entries(LABS)) {
   try {
     const response = await fetch(`../Sistemi/Packet%20Tracer/${file}`);
     const lab = readPktXml(await decodePkt(await response.arrayBuffer()));
-    const ios = lab.devices.filter((d) => builderType(d.kind) && d.config);
+    const ios = lab.devices.filter((d) => ['router', 'switch', 'l3switch'].includes(builderType(d.kind)) && d.config);
     eq(`${file} devices`, ios.map((d) => d.name), expected.ios);
     eq(`${file} configs read`, ios.every((d) => parseRunningConfig(d.config, { type: builderType(d.kind) }).device.hostname), true);
   } catch (error) {
     results.push({ name: file, ok: false, detail: error.message });
   }
+}
+
+// PCs, servers and wireless devices, with their place in the logical view.
+try {
+  const response = await fetch('../Sistemi/Packet%20Tracer/Lezioni/NAT-portForwarding.pkt');
+  const lab = readPktXml(await decodePkt(await response.arrayBuffer()));
+  const by = (name) => lab.devices.find((d) => d.name === name);
+  eq('pc settings', by('PC0').settings, { ipMode: 'static', ipv4: '10.0.0.1/8', gateway: '10.0.0.254', dns: '' });
+  eq('pc position', [by('PC0').x, by('PC0').y], [72, 219]);
+  eq('access point', by('AP CASA').settings, { ssid: 'Default', wifiSecurity: 'open', wifiKey: '' });
+  const wr = by('MASTER AP').settings;
+  eq('wireless router', [wr.ssid, wr.wifiSecurity, wr.radiusServer, wr.radiusSecret, wr.lanIp, wr.lanDhcp], ['MASTER', 'wpa2e', '10.0.0.150', 'ciscocisco', '10.0.0.55/8', true]);
+  const laptop = by('Laptop1').settings;
+  eq('laptop on wi-fi', [laptop.ssid, laptop.wifiSecurity, laptop.eapUser, laptop.ipv4], ['MASTER', 'wpa2e', 'utente1', '10.0.0.5/8']);
+} catch (error) {
+  results.push({ name: 'NAT-portForwarding.pkt', ok: false, detail: error.message });
 }
 
 const failed = results.filter((r) => !r.ok);

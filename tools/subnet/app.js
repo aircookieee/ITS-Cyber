@@ -3,7 +3,7 @@ import './i18n.js';
 import * as ip from './ipv4.js';
 
 import { t, tm } from './i18n.js';
-import { $, $$, count, plural, esc, mono, saved, save, sessionKey, setMessage, showError, copyText, localized } from './ui.js';
+import { $, $$, count, plural, esc, mono, breakable, tally, saved, save, sessionKey, setMessage, showError, copyText, localized } from './ui.js';
 import * as v6view from './v6view.js';
 import * as ios from './ios.js';
 import * as iosref from './iosref.js';
@@ -37,6 +37,25 @@ function selectView(name) {
   if (name === 'prefixes') renderPrefixes();
   if (name === 'practice' && !exercise) newExercise();
   if (name === 'ios') ios.show();
+  // A view's own sub-menu (the lab builder's devices) opens again on arrival.
+  for (const link of $$('.sidebar a.has-sub')) setSub(link, true);
+}
+
+// Clicking the highlighted link of a view with a sub-menu folds that menu;
+// the view stays open and the link stays highlighted.
+function setSub(link, open) {
+  link.setAttribute('aria-expanded', String(open));
+  link.title = link.getAttribute('aria-current') ? (open ? t('Fold its menu') : t('Show its menu')) : '';
+}
+for (const link of $$('.sidebar a')) {
+  if (!link.nextElementSibling?.matches('.lab-nav')) continue;
+  link.classList.add('has-sub');
+  link.setAttribute('aria-controls', link.nextElementSibling.id);
+  link.addEventListener('click', (event) => {
+    if (!link.getAttribute('aria-current')) return;
+    event.preventDefault();
+    setSub(link, link.getAttribute('aria-expanded') === 'false');
+  });
 }
 
 // The sidebar folds down to a rail of icons to give the views more room.
@@ -55,6 +74,26 @@ sidebarToggle.addEventListener('click', () => {
   setSidebar(collapsed);
   save({ sidebarCollapsed: collapsed });
 });
+
+// Each group of the sidebar folds down to its name, the view in use included.
+// Which ones are folded is kept with the other inputs.
+const folded = new Set(Array.isArray(saved.foldedGroups) ? saved.foldedGroups : []);
+for (const button of $$('.nav-fold')) {
+  const group = button.closest('.nav-group');
+  const apply = () => {
+    const isFolded = folded.has(button.dataset.group);
+    group.classList.toggle('folded', isFolded);
+    button.setAttribute('aria-expanded', String(!isFolded));
+    button.title = isFolded ? t('Show this group') : t('Fold this group');
+  };
+  apply();
+  button.addEventListener('click', () => {
+    if (folded.has(button.dataset.group)) folded.delete(button.dataset.group);
+    else folded.add(button.dataset.group);
+    apply();
+    save({ foldedGroups: [...folded] });
+  });
+}
 
 window.addEventListener('hashchange', () => {
   selectView(location.hash.slice(1));
@@ -271,7 +310,7 @@ function renderCalc() {
   $('#calc-facts').innerHTML = calcFacts().map((fact) => `
     <div${fact.lead ? ' class="lead"' : ''}>
       <dt>${fact.label}</dt>
-      <dd${fact.sans ? ' class="sans"' : ''}>${esc(fact.value)}${fact.small ? ` <small>${esc(fact.small)}</small>` : ''}</dd>
+      <dd${fact.sans ? ' class="sans"' : ''}>${fact.sans ? esc(fact.value) : breakable(fact.value)}${fact.small ? ` <small>${esc(fact.small)}</small>` : ''}</dd>
     </div>`).join('');
 
   const note = $('#calc-note');
@@ -453,7 +492,7 @@ function renderSplit() {
   $('#split-summary').innerHTML = summary;
 
   const shown = Math.min(split.count, SPLIT_LIMIT);
-  $('#split-count').textContent = shown < split.count ? t('Showing the first {shown} of {total} subnets', { shown: count(shown), total: count(split.count) }) : plural(split.count, t('subnet'), t('subnets'));
+  $('#split-count').innerHTML = tally(shown < split.count ? t('Showing the first {shown} of {total} subnets', { shown: count(shown), total: count(split.count) }) : plural(split.count, t('subnet'), t('subnets')));
   let rows = '';
   for (let i = 0; i < shown; i++) {
     const s = split.at(i);
@@ -574,6 +613,7 @@ function renderVlsm() {
     summary += ` ${t('No space left.')}`;
   }
   $('#vlsm-summary').innerHTML = summary;
+  $('#vlsm-count').innerHTML = tally(plural(allocations.length, t('subnet'), t('subnets')));
 
   const segments = [
     ...allocations.map((a) => ({ start: a.network, size: a.total, label: a.name, title: `${a.name}: ${cidr(a.network, a.prefix)}`, used: true })),

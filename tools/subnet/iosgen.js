@@ -4,8 +4,22 @@
 import * as ip from './ipv4.js';
 import * as v6 from './ipv6.js';
 import { matchesMd5 } from './md5crypt.js';
+import { analyzeOther, otherPort, otherLinkNotes, checkHosts, hostVerify, cliFix, portFix } from './hosts.js';
 
-export const TYPES = { router: 'Router', switch: 'Switch', l3switch: 'Layer 3 switch' };
+// Every device type the lab holds. Only the first three get IOS commands;
+// the others get the steps to follow in their Packet Tracer windows.
+export const TYPES = {
+  router: 'Router', switch: 'Switch', l3switch: 'Layer 3 switch',
+  hub: 'Hub', ap: 'Access point', wrouter: 'Wireless router', firewall: 'Firewall', cloud: 'Cloud',
+  pc: 'PC', laptop: 'Laptop', server: 'Server', printer: 'Printer', phone: 'IP phone', mobile: 'Tablet', other: 'Other device',
+};
+export const IOS_TYPES = ['router', 'switch', 'l3switch'];
+export const isIos = (type) => IOS_TYPES.includes(type);
+// The first hostname of each type: R1, S1, PC1...
+export const NAME_PREFIX = {
+  router: 'R', switch: 'S', l3switch: 'MLS', hub: 'Hub', ap: 'AP', wrouter: 'WR', firewall: 'FW', cloud: 'Cloud',
+  pc: 'PC', laptop: 'Laptop', server: 'Server', printer: 'Printer', phone: 'Phone', mobile: 'Tablet', other: 'Device',
+};
 
 /* Passwords */
 
@@ -31,16 +45,22 @@ export function passwordAllowed(value, allowed) {
 let idCounter = 0;
 export const newId = () => `d${Date.now().toString(36)}${(idCounter++).toString(36)}`;
 
-export function blankDevice(type = 'router', hostname = type === 'router' ? 'R1' : 'S1') {
+export function blankDevice(type = 'router', hostname = `${NAME_PREFIX[type] || 'R'}1`) {
   return {
     id: newId(),
     type,
+    // Where the device sits in the topology, or null to place it automatically.
+    x: null,
+    y: null,
+    // Packet Tracer's own type and model, for devices read from a .pkt file.
+    ptKind: '',
+    ptModel: '',
     model: '3560',
     hostname,
     enableSecret: 'class',
     consolePassword: 'cisco',
     vtyPassword: 'cisco',
-    banner: 'Authorized access only',
+    banner: '',
     encrypt: true,
     noLookup: true,
     ssh: false,
@@ -130,6 +150,29 @@ export function blankDevice(type = 'router', hostname = type === 'router' ? 'R1'
     snmpRw: '',
     lldp: false,
     noCdp: false,
+    // PCs, laptops, servers, printers and tablets (gateway and dns above too)
+    ipMode: 'static',
+    ipv4: '',
+    ip6Mode: 'off',
+    ipv6: '',
+    gateway6: '',
+    srvPools: [],
+    dnsRecords: [],
+    // Wi-Fi: the network an access point offers, or the one a laptop joins
+    ssid: '',
+    wifiSecurity: 'wpa2',
+    wifiKey: '',
+    radiusServer: '',
+    radiusSecret: '',
+    eapUser: '',
+    eapPassword: '',
+    // Wireless router
+    wanMode: 'dhcp',
+    wanIp: '',
+    lanIp: '192.168.0.1/24',
+    lanDhcp: true,
+    lanDhcpStart: '100',
+    lanDhcpMax: '50',
   };
 }
 
@@ -142,9 +185,12 @@ export const BLANK_ROW = {
   forwards: { proto: 'tcp', local: '', localPort: '', global: '', globalPort: '' },
   hsrp: { iface: '', group: '1', vip: '', priority: '', preempt: true },
   users: { name: '', privilege: '', secret: '' },
-  links: { a: '', ai: '', b: '', bi: '' },
+  srvPools: { name: '', gateway: '', dns: '', start: '', max: '' },
+  dnsRecords: { name: '', address: '' },
+  // cable: '' draws the kind Packet Tracer would pick; a .pkt file names it.
+  links: { a: '', ai: '', b: '', bi: '', cable: '' },
 };
-export const DEVICE_LISTS = ['interfaces', 'routes', 'vlans', 'channels', 'acls', 'forwards', 'hsrp', 'users'];
+export const DEVICE_LISTS = ['interfaces', 'routes', 'vlans', 'channels', 'acls', 'forwards', 'hsrp', 'users', 'srvPools', 'dnsRecords'];
 
 // Clock rates a Packet Tracer serial DCE port accepts, in bit/s.
 export const CLOCK_RATES = [1200, 2400, 4800, 9600, 19200, 38400, 56000, 64000, 72000, 125000, 128000, 148000, 250000, 500000, 800000, 1000000, 1300000, 2000000, 4000000];
@@ -200,10 +246,12 @@ export function defaultLab() {
     execTimeout: '5',
     logSync: true,
   });
+  const pc1 = blankDevice('pc', 'PC1');
+  pc1.ipMode = 'dhcp';
   return {
-    devices: [r1, s1],
+    devices: [r1, s1, pc1],
     selected: r1.id,
-    links: [{ a: r1.id, ai: 'g0/0', b: s1.id, bi: 'g0/1' }],
+    links: [{ ...BLANK_ROW.links, a: r1.id, ai: 'g0/0', b: s1.id, bi: 'g0/1' }, { ...BLANK_ROW.links, a: s1.id, ai: 'f0/1', b: pc1.id, bi: 'f0' }],
     wrap: true,
   };
 }
@@ -456,6 +504,7 @@ const CHANNEL_MODES = {
 // Builds one device. Returns the config lines, warnings and a summary of
 // ports and addresses that the lab checks and verify commands use.
 export function analyze(d) {
+  if (d.type in TYPES && !isIos(d.type)) return analyzeOther(d);
   const warnings = [];
   const warn = (text) => warnings.push(text);
   const L = [];
@@ -894,6 +943,7 @@ export function analyze(d) {
   const passiveFulls = portSet(d.passive, 'Passive interfaces', warn);
   info.passive = new Set(passiveFulls.map(portKey));
   const pid = (d.ospfPid || '1').trim() || '1';
+  info.ospfPid = pid;
   const area = info.ospfArea;
   const anyOspf = info.protocols.ospf || info.protocols.ospf3;
   if (anyOspf && !isNumberIn(pid, 1, 65535)) warn('OSPF: the process ID is a number from 1 to 65535');
@@ -1425,6 +1475,7 @@ export function analyze(d) {
     const advertised = ifaces.filter((i) => i.v4 && !info.excluded.has(portKey(i.full)) && !(i.sub && info.excluded.has(portKey(i.sub[1]))));
     const hasDefault4 = info.routes.some((r) => !r.v6 && r.isDefault);
     const anyDynamic = info.protocols.ospf || info.protocols.rip || info.protocols.eigrp;
+    info.originate = Boolean(d.originate && hasDefault4);
     if (d.originate && (anyDynamic || info.protocols.ospf3) && !hasDefault4 && !info.routes.some((r) => r.v6 && r.isDefault)) {
       warn('Share the default route: add a static default route (0.0.0.0/0) first');
     }
@@ -1488,6 +1539,7 @@ export function analyze(d) {
 }
 
 export function render(info, { wrap = true } = {}) {
+  if (info.other) return info.lines.join('\n');
   let lines = info.lines.filter((line, i, all) => !(line === '!' && (all[i - 1] === '!' || i === 0)));
   while (lines[lines.length - 1] === '!') lines.pop();
   if (wrap) lines = ['enable', 'configure terminal', ...lines, 'end', 'write memory'];
@@ -1501,7 +1553,14 @@ export function buildConfig(device, options) {
 
 /* Lab checks */
 
-function describePort(info, name) {
+const portLabel = (name) => {
+  const full = expandInterface(name);
+  return full ? shortInterface(full) : String(name).trim();
+};
+
+/** One end of a cable: the port's role (routed, access, trunk...) and settings. */
+export function describePort(info, name) {
+  if (info.other) return otherPort(info, String(name).trim(), portLabel);
   const full = expandInterface(name);
   if (!full) return { error: `${name || '(blank)'} is not an interface name` };
   const port = info.ports.get(portKey(full));
@@ -1526,16 +1585,39 @@ function protocolsOn(info, port) {
   return out;
 }
 
-// Returns per-link notes, extra warnings per device and lab-wide notes.
+// The command that enters a routing protocol's configuration.
+const routerCommand = (info, name) => (name === 'OSPF' ? `router ospf ${info.ospfPid}` : name === 'EIGRP' ? `router eigrp ${info.eigrpAs}` : 'router rip');
+
+// Advertising a port's network in a routing protocol, as the neighbor does.
+function advertiseFix(info, port, name, peer) {
+  if (!port.v4) return [];
+  const net = ip.format(port.v4.network);
+  const wild = ip.format(ip.wildcardOf(port.v4.prefix));
+  if (name === 'OSPF') return [cliFix(info, `router ospf ${info.ospfPid}`, ` network ${net} ${wild} area ${peer.ospfArea}`, ' exit')];
+  if (name === 'EIGRP') return [cliFix(info, `router eigrp ${peer.eigrpAs}`, ` network ${net} ${wild}`, ' no auto-summary', ' exit')];
+  const cls = ip.addressClass(port.v4.address);
+  return [cliFix(info, 'router rip', ' version 2', ` network ${cls.prefix ? ip.format(ip.network(port.v4.address, cls.prefix)) : net}`, ' no auto-summary', ' exit')];
+}
+
+// Returns per-link notes, extra warnings per device and lab-wide notes. A note
+// can carry fixes (see cliFix in hosts.js): on a link note as note.fix, for a
+// device note in fixes under "id|text".
 export function checkLab(lab, infos) {
   const byId = new Map(infos.map((info) => [info.id, info]));
   const deviceNotes = new Map(infos.map((info) => [info.id, []]));
+  const fixes = new Map();
+  const noteFor = (id, text, ...fix) => {
+    deviceNotes.get(id).push(text);
+    if (fix.length) fixes.set(`${id}|${text}`, fix.flat());
+  };
   const general = [];
   const used = new Map();
+  const cabled = [];
   const links = lab.links.map((link) => {
     const notes = [];
-    const bad = (text) => notes.push({ level: 'bad', text });
+    const bad = (text, ...fix) => notes.push(fix.flat().length ? { level: 'bad', text, fix: fix.flat() } : { level: 'bad', text });
     const good = (text) => notes.push({ level: 'ok', text });
+    const idle = (text) => notes.push({ level: 'idle', text });
     const A = byId.get(link.a);
     const B = byId.get(link.b);
     if (!A || !B) return { notes: [{ level: 'idle', text: 'Pick a device and an interface on each end' }] };
@@ -1551,12 +1633,14 @@ export function checkLab(lab, infos) {
     }
     const end = (info, port) => `${info.hostname} ${port.label}`;
     for (const [info, port] of [[A, a], [B, b]]) {
-      if (port.role === 'missing') bad(`${end(info, port)} isn't configured, so it stays shut down`);
-      if (port.role === 'unused') bad(`${end(info, port)} is in the unused ports, so it is shut down`);
+      if (port.role === 'missing') bad(`${end(info, port)} isn't configured, so it stays shut down`, portFix(info, port, 'no shutdown'));
+      if (port.role === 'unused') bad(`${end(info, port)} is in the unused ports, so it is shut down`, portFix(info, port, 'no shutdown'));
       if (port.role === 'svi') bad(`${port.label} is a VLAN interface, not a port you can plug a cable into`);
       if (port.role === 'tunnel') bad(`${port.label} is a tunnel, not a port you can plug a cable into. Cable the interface it runs over.`);
     }
     if (notes.length) return { notes };
+    cabled.push({ A, a, B, b });
+    if (otherLinkNotes(A, a, B, b, good, bad, idle, end)) return { notes };
 
     const l3 = (p) => p.role === 'routed';
     const l2 = (p) => ['access', 'trunk', 'channel'].includes(p.role);
@@ -1582,23 +1666,30 @@ export function checkLab(lab, infos) {
         const otherA = pa.find((p) => p.startsWith(name));
         const otherB = pb.find((p) => p.startsWith(name));
         if (otherA && otherB && otherA !== otherB) bad(`${end(A, a)} runs ${otherA} but ${end(B, b)} runs ${otherB}. They won't become neighbors.`);
-        else if (!otherA || !otherB) bad(`${name} runs on ${otherA ? end(A, a) : end(B, b)} but not on ${otherA ? end(B, b) : end(A, a)}`);
-        else {
+        else if (!otherA || !otherB) {
+          const [L, l, P] = otherA ? [B, b, A] : [A, a, B];
+          bad(`${name} runs on ${otherA ? end(A, a) : end(B, b)} but not on ${otherA ? end(B, b) : end(A, a)}`, advertiseFix(L, l, name, P));
+        } else {
           const passiveEnd = [[A, a], [B, b]].find(([info, port]) => info.passive.has(portKey(port.name)));
-          if (passiveEnd) bad(`${end(...passiveEnd)} is passive, so no ${name} neighbor forms on this link`);
+          if (passiveEnd) {
+            const [P, p] = passiveEnd;
+            bad(`${end(...passiveEnd)} is passive, so no ${name} neighbor forms on this link`, cliFix(P, routerCommand(P, name), ` no passive-interface ${p.label}`, ' exit'));
+          }
           else good(`${otherA} on both ends`);
         }
       }
       if (pa.some((p) => p.startsWith('OSPF')) && pb.some((p) => p.startsWith('OSPF'))) {
         const typeOf = (port) => port.ospfNet || (/^Serial/.test(port.name) ? 'point-to-point' : 'broadcast');
-        if (typeOf(a) !== typeOf(b)) bad(`OSPF network type: ${end(A, a)} is ${typeOf(a)} but ${end(B, b)} is ${typeOf(b)}. They can reach FULL but routes go missing. Use the same type on both ends.`);
-        else if (typeOf(a) === 'broadcast' && a.ospfPriority === 0 && b.ospfPriority === 0) bad('OSPF priority is 0 on both ends, so neither can be the DR and no adjacency forms');
+        if (typeOf(a) !== typeOf(b)) bad(`OSPF network type: ${end(A, a)} is ${typeOf(a)} but ${end(B, b)} is ${typeOf(b)}. They can reach FULL but routes go missing. Use the same type on both ends.`, portFix(B, b, `ip ospf network ${typeOf(a)}`));
+        else if (typeOf(a) === 'broadcast' && a.ospfPriority === 0 && b.ospfPriority === 0) bad('OSPF priority is 0 on both ends, so neither can be the DR and no adjacency forms', portFix(A, a, 'ip ospf priority 1'));
         else if (typeOf(a) === 'point-to-point' && a.ospfNet) good('OSPF point-to-point: no DR election on this link');
       }
       if (A.nat && B.nat && a.nat === 'outside' && b.nat === 'outside') good('NAT outside on both ends');
       if (/^Serial/.test(a.name) && /^Serial/.test(b.name)) {
-        if (!a.clock && !b.clock) bad('Serial link: set a clock rate on the DCE end, the one with the clock icon on the cable in Packet Tracer. Without it the link stays down.');
-        else if (a.clock && b.clock) bad('Serial link: both ends have a clock rate. Only the DCE end takes one.');
+        if (!a.clock && !b.clock) {
+          const [D, dp] = link.dce === link.b ? [B, b] : [A, a];
+          bad('Serial link: set a clock rate on the DCE end, the one with the clock icon on the cable in Packet Tracer. Without it the link stays down.', portFix(D, dp, 'clock rate 64000'));
+        } else if (a.clock && b.clock) bad('Serial link: both ends have a clock rate. Only the DCE end takes one.', portFix(B, b, 'no clock rate'));
         else good(`Clock rate ${(a.clock || b.clock).toLocaleString('en-US')} bit/s from ${a.clock ? end(A, a) : end(B, b)}`);
       }
       if ((a.ripng || b.ripng) && (a.v6 || b.v6)) {
@@ -1608,21 +1699,21 @@ export function checkLab(lab, infos) {
     } else if ((a.role === 'parent' || l3(a)) && l2(b) || (b.role === 'parent' || l3(b)) && l2(a)) {
       const [R, r, S, s] = l2(b) ? [A, a, B, b] : [B, b, A, a];
       if (r.subs) {
-        if (!isTrunk(S, s)) bad(`${end(R, r)} has subinterfaces, so ${end(S, s)} must be a trunk${s.implicit ? '. Add it to the trunk ports' : ''}`);
+        if (!isTrunk(S, s)) bad(`${end(R, r)} has subinterfaces, so ${end(S, s)} must be a trunk${s.implicit ? '. Add it to the trunk ports' : ''}`, portFix(S, s, 'switchport mode trunk'));
         else {
           const missing = r.subs.filter((sub) => !S.vlans.has(sub.vlan)).map((sub) => sub.vlan);
-          if (missing.length) bad(`${S.hostname} has no VLAN ${missing.join(', ')}. Add ${missing.length > 1 ? 'them' : 'it'} to its VLAN list.`);
+          if (missing.length) bad(`${S.hostname} has no VLAN ${missing.join(', ')}. Add ${missing.length > 1 ? 'them' : 'it'} to its VLAN list.`, cliFix(S, missing.flatMap((v) => [`vlan ${v}`, ' exit'])));
           if (S.native !== '1' && r.subs.some((sub) => sub.vlan === S.native)) bad(`VLAN ${S.native} is ${S.hostname}'s native VLAN, so it crosses the trunk untagged and never reaches ${R.hostname} ${r.label}.${S.native}. Use an unused VLAN as native.`);
           else if (S.native === '1' && r.subs.some((sub) => sub.vlan === '1')) bad(`VLAN 1 is untagged on the trunk. Use another VLAN for ${r.label}.1`);
           if (S.allowed) {
             const allowed = expandVlanList(S.allowed);
             const blocked = r.subs.filter((sub) => allowed && !allowed.has(Number(sub.vlan))).map((sub) => sub.vlan);
-            if (blocked.length) bad(`${S.hostname}'s trunk doesn't allow VLAN ${blocked.join(', ')}`);
+            if (blocked.length) bad(`${S.hostname}'s trunk doesn't allow VLAN ${blocked.join(', ')}`, portFix(S, s, `switchport trunk allowed vlan add ${blocked.join(',')}`));
           }
           if (!missing.length) good(`Router on a stick: VLAN ${r.subs.map((sub) => sub.vlan).join(', ')} on a trunk`);
         }
       } else if (isTrunk(S, s)) {
-        bad(`${end(S, s)} is a trunk, but ${end(R, r)} has no subinterfaces. Make it an access port, or add subinterfaces such as ${r.label}.10.`);
+        bad(`${end(S, s)} is a trunk, but ${end(R, r)} has no subinterfaces. Make it an access port, or add subinterfaces such as ${r.label}.10.`, portFix(S, s, 'switchport mode access'));
       } else {
         const vlan = vlanOf(s);
         if (r.v4 && S.mgmt?.vlan === vlan && !ip.contains(r.v4.network, r.v4.prefix, S.mgmt.v4.address)) {
@@ -1630,39 +1721,44 @@ export function checkLab(lab, infos) {
         } else good(`${R.hostname} ${r.label} is the gateway for VLAN ${vlan} on ${S.hostname}`);
       }
       if (S.features.has('snooping') && (R.pools.length || R.helpers.length) && !s.trusted && !isTrunk(S, s)) {
-        bad(`${S.hostname} runs DHCP snooping and ${end(S, s)} isn't trusted, so the DHCP replies from ${R.hostname} are dropped. Add it to the trusted ports.`);
+        bad(`${S.hostname} runs DHCP snooping and ${end(S, s)} isn't trusted, so the DHCP replies from ${R.hostname} are dropped. Add it to the trusted ports.`, portFix(S, s, 'ip dhcp snooping trust'));
       }
-      if (s.bpduguard || s.secure) bad(`${end(S, s)} faces a router, but has ${s.bpduguard ? 'BPDU guard' : 'port security'}. That's meant for ports with PCs on them.`);
+      if (s.bpduguard || s.secure) bad(`${end(S, s)} faces a router, but has ${s.bpduguard ? 'BPDU guard' : 'port security'}. That's meant for ports with PCs on them.`, portFix(S, s, s.bpduguard ? 'no spanning-tree bpduguard enable' : 'no switchport port-security'));
     } else if (l2(a) && l2(b)) {
       if (a.role === 'channel' || b.role === 'channel') {
         if (a.role !== 'channel' || b.role !== 'channel') {
           const [ci, cp, oi, op] = a.role === 'channel' ? [A, a, B, b] : [B, b, A, a];
-          bad(`${end(ci, cp)} is in EtherChannel ${cp.channel} but ${end(oi, op)} isn't in a channel`);
+          const mode = CHANNEL_OK[cp.protocol]?.[cp.mode]?.[0];
+          bad(`${end(ci, cp)} is in EtherChannel ${cp.channel} but ${end(oi, op)} isn't in a channel`, mode ? portFix(oi, op, `channel-group ${cp.channel} mode ${mode}`) : []);
         } else if (a.protocol !== b.protocol) {
-          bad(`${end(A, a)} uses ${a.protocol} but ${end(B, b)} uses ${b.protocol}. Both ends need the same protocol.`);
+          const mode = CHANNEL_OK[a.protocol]?.[a.mode]?.[0];
+          bad(`${end(A, a)} uses ${a.protocol} but ${end(B, b)} uses ${b.protocol}. Both ends need the same protocol.`, mode ? portFix(B, b, `channel-group ${b.channel} mode ${mode}`) : []);
         } else if (!CHANNEL_OK[a.protocol][a.mode]?.includes(b.mode)) {
-          bad(`${a.mode} on both ends: neither side starts the negotiation, so the channel stays down. Make one end ${a.protocol === 'LACP' ? 'active' : 'desirable'}.`);
+          bad(`${a.mode} on both ends: neither side starts the negotiation, so the channel stays down. Make one end ${a.protocol === 'LACP' ? 'active' : 'desirable'}.`,
+            portFix(A, a, `channel-group ${a.channel} mode ${a.protocol === 'LACP' ? 'active' : 'desirable'}`));
         } else if (a.chMode !== b.chMode) {
-          bad(`Port-channel${a.channel} on ${A.hostname} is ${a.chMode} but Port-channel${b.channel} on ${B.hostname} is ${b.chMode}`);
+          bad(`Port-channel${a.channel} on ${A.hostname} is ${a.chMode} but Port-channel${b.channel} on ${B.hostname} is ${b.chMode}`,
+            cliFix(B, `interface port-channel ${b.channel}`, ` switchport mode ${a.chMode}`, ' exit'));
         } else good(`EtherChannel ${a.protocol} ${a.mode}/${b.mode}`);
       }
       const ta = isTrunk(A, a);
       const tb = isTrunk(B, b);
       if (ta && tb) {
-        if (A.native !== B.native) bad(`Native VLAN mismatch: ${A.hostname} uses ${A.native}, ${B.hostname} uses ${B.native}`);
+        if (A.native !== B.native) bad(`Native VLAN mismatch: ${A.hostname} uses ${A.native}, ${B.hostname} uses ${B.native}`, portFix(B, b, `switchport trunk native vlan ${A.native}`));
         else if (!notes.some((n) => n.level === 'bad')) good(`Trunk, native VLAN ${A.native}`);
       } else if (ta !== tb) {
         const [ti, tp, oi, op] = ta ? [A, a, B, b] : [B, b, A, a];
-        if (op.implicit) bad(`${end(ti, tp)} is a trunk. Add ${end(oi, op)} to ${oi.hostname}'s trunk ports too.`);
-        else bad(`${end(ti, tp)} is a trunk but ${end(oi, op)} is an access port`);
+        const fix = portFix(oi, op, 'switchport mode trunk', ti.native !== '1' ? `switchport trunk native vlan ${ti.native}` : []);
+        if (op.implicit) bad(`${end(ti, tp)} is a trunk. Add ${end(oi, op)} to ${oi.hostname}'s trunk ports too.`, fix);
+        else bad(`${end(ti, tp)} is a trunk but ${end(oi, op)} is an access port`, fix);
       } else if (vlanOf(a) !== vlanOf(b)) {
-        bad(`${end(A, a)} is in VLAN ${vlanOf(a)} but ${end(B, b)} is in VLAN ${vlanOf(b)}. The two VLANs get merged.`);
+        bad(`${end(A, a)} is in VLAN ${vlanOf(a)} but ${end(B, b)} is in VLAN ${vlanOf(b)}. The two VLANs get merged.`, portFix(B, b, `switchport access vlan ${vlanOf(a)}`));
       } else if (!notes.length) good(`Access link in VLAN ${vlanOf(a)}`);
       for (const [info, port, other] of [[A, a, B], [B, b, A]]) {
         if (port.role !== 'access') continue;
-        if (port.bpduguard) bad(`${end(info, port)} has BPDU guard, so it shuts down as soon as ${other.hostname} sends BPDUs. Keep BPDU guard to ports with PCs.`);
-        else if (port.portfast) bad(`${end(info, port)} has PortFast, which skips the loop check. It's meant for ports with PCs, not links to another switch.`);
-        if (port.secure) bad(`${end(info, port)} has port security, but every host behind ${other.hostname} shows up on it and goes over the MAC limit`);
+        if (port.bpduguard) bad(`${end(info, port)} has BPDU guard, so it shuts down as soon as ${other.hostname} sends BPDUs. Keep BPDU guard to ports with PCs.`, portFix(info, port, 'no spanning-tree bpduguard enable'));
+        else if (port.portfast) bad(`${end(info, port)} has PortFast, which skips the loop check. It's meant for ports with PCs, not links to another switch.`, portFix(info, port, 'no spanning-tree portfast'));
+        if (port.secure) bad(`${end(info, port)} has port security, but every host behind ${other.hostname} shows up on it and goes over the MAC limit`, portFix(info, port, 'no switchport port-security'));
       }
     } else {
       notes.push({ level: 'idle', text: 'Nothing to compare on this link yet' });
@@ -1743,7 +1839,7 @@ export function checkLab(lab, infos) {
     }
   }
 
-  const hasL3 = infos.some((info) => info.type !== 'switch');
+  const hasL3 = infos.some((info) => ['router', 'l3switch', 'wrouter'].includes(info.type));
   for (const info of infos) {
     if (info.gateway !== null && info.gateway !== undefined && hasL3) {
       const owner = owners.get(info.gateway);
@@ -1762,7 +1858,8 @@ export function checkLab(lab, infos) {
       }
     }
   }
-  return { links, devices: deviceNotes, general };
+  checkHosts(infos, cabled, owners, noteFor);
+  return { links, devices: deviceNotes, general, fixes };
 }
 
 function expandVlanList(text) {
@@ -1780,6 +1877,7 @@ function expandVlanList(text) {
 /* Verification commands */
 
 export function verifyCommands(info, lab, infos) {
+  if (info.other) return hostVerify(info, infos);
   const groups = [];
   const add = (title, items) => groups.push({ title, items });
   const byId = new Map(infos.map((i) => [i.id, i]));
@@ -1828,7 +1926,7 @@ export function verifyCommands(info, lab, infos) {
     const routeItems = [];
     const remote = [];
     for (const other of infos) {
-      if (other === info || other.type === 'switch') continue;
+      if (other === info || other.type === 'switch' || other.other) continue;
       for (const entry of other.addresses) {
         const net = net4(entry.info);
         if (!info.addresses.some((own) => net4(own.info) === net) && !remote.includes(net)) remote.push(net);

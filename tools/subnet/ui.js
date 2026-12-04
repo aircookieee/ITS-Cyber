@@ -8,6 +8,11 @@ export const count = (value) => (lang === 'it' ? value.toLocaleString('it-IT', {
 // Callers pass the translated singular and plural words.
 export const plural = (value, one, many = `${one}s`) => `${count(value)} ${value === 1 || value === 1n ? one : many}`;
 export const esc = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+// An address that has to wrap breaks after a dot or colon, or before its
+// prefix, never inside a number ("192.168.10.64/2" + "6").
+export const breakable = (text) => esc(text).replace(/([.:])(?=\w)/g, '$1<wbr>').replace(/\/(?=\d)/g, '<wbr>/');
+// A count line such as "8 subnets": the figures stand out, the words stay quiet.
+export const tally = (text) => esc(text).replace(/\d(?:[\d.,]*\d)?/g, '<b class="tally">$&</b>');
 export const mono = (text) => `<span class="mono">${esc(text)}</span>`;
 export const COPY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
 

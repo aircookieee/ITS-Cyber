@@ -110,7 +110,6 @@ export default {
   'Last address': 'Ultimo indirizzo',
 
   // Lab builder: header and editor
-  'Add each device in your Packet Tracer lab, work through its sections, and paste its configuration into that device\'s CLI. Commands match the IOS 15 routers, 2960 switches and 3560/3650 Layer 3 switches in Packet Tracer.': 'Aggiungi ogni dispositivo del tuo lab di Packet Tracer, compila le sue sezioni e incolla la configurazione nella CLI di quel dispositivo. I comandi corrispondono ai router IOS 15, agli switch 2960 e agli switch Layer 3 3560/3650 di Packet Tracer.',
   'Undo': 'Annulla',
   'Basics': 'Generale',
 
@@ -122,6 +121,13 @@ export default {
   'Enable secret': 'Enable secret',
   'Console password': 'Password della console',
   'Banner (MOTD)': 'Banner (MOTD)',
+  'Advanced': 'Avanzate',
+  'Show this group': 'Mostra questo gruppo',
+  'Fold this group': 'Comprimi questo gruppo',
+  'Fold its menu': 'Comprimi il suo menu',
+  'Show its menu': 'Mostra il suo menu',
+  'Authorized access only': 'Accesso riservato al personale autorizzato',
+  'Shown before login. Leave it empty for no banner.': 'Mostrato prima del login. Lascialo vuoto per non avere un banner.',
   'Allowed passwords, whole lab': 'Password consentite, in tutto il lab',
   'any password': 'qualsiasi password',
   'Every password, secret and user secret on every device must be one of these, separated by commas or spaces. Type 5 hashes read from a config are checked too. RADIUS keys and Wi-Fi passwords are left out. Leave it empty to allow any.': 'Ogni password, secret e user secret su ogni dispositivo deve essere una di queste, separate da virgole o spazi. Vengono controllati anche gli hash di tipo 5 letti da una configurazione. Le chiavi RADIUS e le password Wi-Fi sono escluse. Lascia vuoto per consentirle tutte.',
@@ -226,11 +232,10 @@ export default {
   'Static routes take an IPv4 or IPv6 destination. The next hop is an address or an exit interface such as s0/0/0. A distance above 1 makes a floating route, used only when the main one fails.': 'Le rotte statiche accettano una destinazione IPv4 o IPv6. Il next hop è un indirizzo o un\'interfaccia di uscita come s0/0/0. Una distanza superiore a 1 crea una rotta flottante, usata solo quando quella principale si guasta.',
   'Add static route': 'Aggiungi rotta statica',
   'Dynamic routing': 'Routing dinamico',
-  'OSPF on the interfaces with an IPv4 address': 'OSPF sulle interfacce con un indirizzo IPv4',
-  'OSPFv3 on the interfaces with an IPv6 address': 'OSPFv3 sulle interfacce con un indirizzo IPv6',
   'EIGRP': 'EIGRP',
-  'RIP version 2': 'RIP versione 2',
-  'RIPng on the interfaces with an IPv6 address': 'RIPng sulle interfacce con un indirizzo IPv6',
+  'On the IPv4 interfaces': 'Sulle interfacce IPv4',
+  'On the IPv6 interfaces': 'Sulle interfacce IPv6',
+  'Version 2, on the IPv4 interfaces': 'Versione 2, sulle interfacce IPv4',
   'OSPF process ID': 'ID del processo OSPF',
   'OSPF area': 'Area OSPF',
   'EIGRP AS number': 'Numero AS EIGRP',
@@ -299,7 +304,6 @@ export default {
 
   // Lab builder: reading a lab or a running-config
   'Packet Tracer lab': 'Lab di Packet Tracer',
-  'Open a saved <span class="mono">.pkt</span> file to bring in its routers and switches with their running configs, and the cables between them. You can also drop the file anywhere on the lab builder. The file is read on this device and never uploaded.': 'Apri un file <span class="mono">.pkt</span> salvato per importare router e switch con le loro running-config e i cavi che li collegano. Puoi anche trascinare il file in qualsiasi punto del configuratore di lab. Il file viene letto su questo dispositivo e non viene mai caricato.',
   'Open a .pkt file': 'Apri un file .pkt',
   'Add to this lab instead of replacing it': 'Aggiungi a questo lab invece di sostituirlo',
   'Running-config': 'Running-config',
