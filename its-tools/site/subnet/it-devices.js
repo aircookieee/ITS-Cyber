@@ -273,6 +273,8 @@ export default {
   'Fixes': 'Correzioni',
   'Paste each block into that device\'s CLI. For PCs, servers and wireless devices, change the settings shown in their own windows.': 'Incolla ogni blocco nella CLI di quel dispositivo. Per PC, server e dispositivi wireless, cambia le impostazioni indicate nelle loro finestre.',
   'After changing anything, check again.': 'Dopo ogni modifica, controlla di nuovo.',
+  'Warning': 'Avviso',
+  'RIP: auto-summary is on, so subnets are advertised as their whole classful network and routes to a network split across routers can go missing': "RIP: l'auto-summary è attivo, quindi le sottoreti vengono annunciate come l'intera rete classful e le rotte verso una rete divisa tra più router possono andare perse",
   'Routing': 'Routing',
   'no route to {nets}, so packets for those networks are dropped': 'nessuna rotta verso {nets}, quindi i pacchetti per quelle reti vengono scartati',
   '{list} and {n} more': '{list} e altre {n}',

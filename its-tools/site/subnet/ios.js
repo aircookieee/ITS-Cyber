@@ -985,7 +985,7 @@ function runLabCheck() {
   report = reviewLab(lab, infos, checkLab(lab, infos));
   const byId = new Map(lab.devices.map((d) => [d.id, d]));
   const fixHtml = (fix) => `<div class="check-fix"><span>${esc(t(fix.cli ? 'On {name}:' : 'In {name}:', { name: fix.name }))}</span><pre class="code">${codeHtml(fixLines(fix.lines))}</pre></div>`;
-  const items = (list) => `<ul class="warnings">${list.map((it) => `<li>${esc(tm(it.text))}${(it.fix || []).map(fixHtml).join('')}</li>`).join('')}</ul>`;
+  const items = (list) => `<ul class="warnings">${list.map((it) => `<li${it.level === 'warn' ? ' class="warn"' : ''}>${it.level === 'warn' ? `<span class="check-level">${esc(t('Warning'))}</span> ` : ''}${esc(tm(it.text))}${(it.fix || []).map(fixHtml).join('')}</li>`).join('')}</ul>`;
   const parts = [];
   if (!report.count) {
     parts.push(`<p class="check-summary ok">${esc(t('Nothing to flag: every check passed on {devices} and {cables}.', { devices: devicesText(lab.devices.length), cables: cablesText(lab.links.length) }))}</p>`);

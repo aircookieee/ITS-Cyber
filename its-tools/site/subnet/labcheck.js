@@ -199,12 +199,21 @@ export function routingProblems(infos) {
 export function reviewLab(lab, infos, checks) {
   const routing = routingProblems(infos);
   const cabled = new Set(lab.links.flatMap((link) => [link.a, link.b]));
+  const byId = new Map(lab.devices.map((d) => [d.id, d]));
   const devices = infos.map((info) => {
     const items = [
       ...info.warnings.map((text) => ({ text })),
       ...checks.devices.get(info.id).map((text) => ({ text, fix: checks.fixes?.get(`${info.id}|${text}`) })),
       ...(routing.get(info.id) || []),
     ];
+    // Read from the opened file: the builder's own config always turns it off.
+    if (info.protocols?.rip && byId.get(info.id)?.ripAutoSummary) {
+      items.push({
+        level: 'warn',
+        text: 'RIP: auto-summary is on, so subnets are advertised as their whole classful network and routes to a network split across routers can go missing',
+        fix: [cliFix(info, 'router rip', ' version 2', ' no auto-summary', ' exit')],
+      });
+    }
     if (!info.other && lab.devices.length > 1 && !cabled.has(info.id)) items.push({ text: 'Not cabled yet. Add a link in Cabling, or drag one in the topology.' });
     return { info, items };
   }).filter((group) => group.items.length);

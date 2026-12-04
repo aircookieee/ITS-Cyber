@@ -972,6 +972,8 @@ table { width: 100%; border-collapse: collapse; }
 }
 .check-open span { margin-left: 4px; color: var(--text-3); font-weight: 400; font-size: 13px; }
 .check-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+.warnings li.warn { color: #f2c46d; }
+.check-level { padding: 1px 6px; border-radius: 6px; background: rgb(242 196 109 / 16%); font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em; }
 .check-fix { margin-top: 6px; display: grid; gap: 4px; }
 .check-fix > span { color: var(--text-2); font-size: 12px; }
 .check-fix .code, .check-fix-block .code { margin: 0; padding: 8px 12px; font-size: 12.5px; min-height: 0; max-height: none; white-space: pre-wrap; }

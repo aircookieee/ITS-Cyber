@@ -248,6 +248,8 @@ export function parseRunningConfig(text, { type: knownType, passwords = ['cisco'
       }
     } else if (/^router rip/.test(head)) {
       device.rip = true;
+      // Packet Tracer leaves auto-summary on unless the block says otherwise.
+      device.ripAutoSummary = !children.includes('no auto-summary');
       for (const c of children) {
         const ct = c.split(/\s+/);
         if (ct[0] === 'network') routing.ripNets.push(ip.parseAddress(ct[1]));

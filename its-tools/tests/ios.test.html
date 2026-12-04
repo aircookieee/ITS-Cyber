@@ -760,6 +760,18 @@ ok('non-config refused', failedParse);
   eq('dhcp pool fix on the router', fixOf('R1')?.lines, ['ip dhcp excluded-address 192.168.10.1', 'ip dhcp pool VLAN1', ' network 192.168.10.0 255.255.255.0', ' default-router 192.168.10.1', ' exit']);
   eq('gateway fix on the pc', fixOf('PC2'), { id: pc2.id, name: 'PC2', cli: false, lines: ['! Desktop > IP Configuration', 'Default Gateway       192.168.10.1'] });
   eq('report counts', report.count, 2);
+
+  // RIP auto-summary, as read from an opened config.
+  const ripOn = parseRunningConfig('hostname R1\n!\nrouter rip\n version 2\n network 10.0.0.0\n!\nend').device;
+  const ripOff = parseRunningConfig('hostname R1\n!\nrouter rip\n version 2\n network 10.0.0.0\n no auto-summary\n!\nend').device;
+  eq('auto-summary read from the config', [ripOn.ripAutoSummary, ripOff.ripAutoSummary], [true, false]);
+  const ra = rt('RA', [['g0/0', '10.1.1.1/24']], { rip: true, ripAutoSummary: true });
+  const rb = rt('RB', [['g0/0', '10.1.1.2/24']], { rip: true, ripAutoSummary: false });
+  const ripLab = hostLab([ra, rb], [[ra, 'g0/0', rb, 'g0/0']]);
+  const ripReport = reviewLab(ripLab.labObj, ripLab.infos, ripLab.res);
+  eq('auto-summary flagged as a warning', ripReport.devices.map((grp) => [grp.info.hostname, grp.items.map((it) => it.level)]), [['RA', ['warn']]]);
+  eq('auto-summary fix', ripReport.fixes, [{ id: ra.id, name: 'RA', cli: true, lines: ['router rip', ' version 2', ' no auto-summary', ' exit'] }]);
+  ok('builder config turns it off', g.render(ripLab.infos[0]).includes(' no auto-summary'));
 }
 
 const failed = results.filter((r) => !r.ok);
