@@ -42,14 +42,10 @@ export default {
 
   // Basics
   'Name': 'Nome',
-  'Set its addresses under IP configuration. Packet Tracer keeps them in the device\'s Desktop or Config tab, not in a CLI, so this side shows the steps to follow there.': 'Imposta i suoi indirizzi in Configurazione IP. Packet Tracer li tiene nella scheda Desktop o Config del dispositivo, non in una CLI, quindi qui a lato trovi i passi da seguire lì.',
-  'An IP phone needs power and a switch port with a voice VLAN. It gets its address over DHCP.': 'Un telefono IP ha bisogno di alimentazione e di una porta dello switch con una voice VLAN. Riceve l\'indirizzo via DHCP.',
-  'A hub has nothing to set up. It repeats every frame out of every other port, so everything on it shares one collision domain.': 'Un hub non ha niente da impostare. Ripete ogni frame su tutte le altre porte, quindi tutto ciò che vi è collegato condivide un solo dominio di collisione.',
-  'An access point bridges Wi-Fi clients onto its cable. Give it a network name and password under Wi-Fi.': 'Un access point collega i client Wi-Fi al suo cavo. Dagli un nome di rete e una password in Wi-Fi.',
-  'A home wireless router, set up from its web page (the GUI tab): the Internet side, the LAN with its DHCP server, and Wi-Fi.': 'Un router wireless domestico, impostato dalla sua pagina web (la scheda GUI): il lato Internet, la LAN con il suo server DHCP e il Wi-Fi.',
-  'The ASA has its own commands, which the lab builder doesn\'t write. It stays in the topology with its cables, and the checks around it still run.': 'L\'ASA ha comandi suoi, che il configuratore di lab non scrive. Resta nella topologia con i suoi cavi e i controlli intorno a lui funzionano lo stesso.',
-  'A cloud stands in for a provider network (DSL, cable or Frame Relay). Its ports are matched up in its Config tab.': 'Un cloud rappresenta la rete di un provider (DSL, cavo o Frame Relay). Le sue porte si abbinano nella sua scheda Config.',
-  'The lab builder has no settings for this kind of device. It stays in the topology with its cables.': 'Il configuratore di lab non ha impostazioni per questo tipo di dispositivo. Resta nella topologia con i suoi cavi.',
+  "Set up from the Desktop or Config tab in Packet Tracer.": "Si configura dalla scheda Desktop o Config di Packet Tracer.",
+  "Gets its address over DHCP. Its switch port needs a voice VLAN.": "Riceve l'indirizzo via DHCP. La sua porta dello switch richiede una voice VLAN.",
+  "Nothing to set up.": "Niente da configurare.",
+  "ASA configs aren't supported.": "Le configurazioni ASA non sono supportate.",
 
   // IP configuration
   'Static': 'Statico',
@@ -58,8 +54,8 @@ export default {
   'Automatic': 'Automatico',
   'IPv6 gateway': 'Gateway IPv6',
   'IPv6 DNS server': 'Server DNS IPv6',
-  'The address, mask, gateway and DNS server come from a DHCP pool on the router or a server. The checks look for one on this device\'s network.': 'Indirizzo, maschera, gateway e server DNS arrivano da un pool DHCP sul router o su un server. I controlli ne cercano uno sulla rete di questo dispositivo.',
-  'The device builds its address from the router\'s advertisements (SLAAC), or asks DHCPv6 when the router says so.': 'Il dispositivo si costruisce l\'indirizzo dagli annunci del router (SLAAC), oppure lo chiede a DHCPv6 quando il router lo indica.',
+  "From a DHCP pool on the router or a server.": "Da un pool DHCP sul router o su un server.",
+  "From SLAAC, or DHCPv6 when the router asks for it.": "Tramite SLAAC, o DHCPv6 se il router lo richiede.",
 
   // Wireless router
   'Internet connection': 'Connessione a Internet',
@@ -74,9 +70,8 @@ export default {
   'Users': 'Utenti',
 
   // Wi-Fi
-  'Leave the SSID empty for a laptop on a cable. With one, the laptop joins that network instead, once its Ethernet card is swapped for a wireless one.': 'Lascia vuoto l\'SSID per un portatile via cavo. Con un SSID il portatile si collega invece a quella rete, dopo aver sostituito la scheda Ethernet con una wireless.',
-  'A tablet only connects over Wi-Fi, to the access point or wireless router with this network name.': 'Un tablet si collega solo via Wi-Fi, all\'access point o al router wireless con questo nome di rete.',
-  'Laptops and tablets with the same network name and password join it. The topology joins them with a dashed line.': 'Portatili e tablet con lo stesso nome di rete e la stessa password si collegano. La topologia li unisce con una linea tratteggiata.',
+  "Leave empty for a wired laptop.": "Lascia vuoto per un portatile via cavo.",
+  "Laptops and tablets with the same name and password join it.": "Portatili e tablet con lo stesso nome e la stessa password si collegano qui.",
   'Network name (SSID)': 'Nome di rete (SSID)',
   'Security': 'Sicurezza',
   'Open, no password': 'Aperta, senza password',
@@ -87,7 +82,7 @@ export default {
   'User ID': 'ID utente',
 
   // Server services
-  'The server answers for the whole lab. A router relays DHCP requests to it from other networks with ip helper-address (DHCP relay in its interfaces).': 'Il server risponde per tutto il lab. Un router gli inoltra le richieste DHCP delle altre reti con ip helper-address (Inoltro DHCP nelle sue interfacce).',
+  "Other networks reach it with ip helper-address.": "Le altre reti lo raggiungono con ip helper-address.",
   'DHCP pools': 'Pool DHCP',
   'Add DHCP pool': 'Aggiungi pool DHCP',
   'DNS records': 'Record DNS',
@@ -108,7 +103,7 @@ export default {
   'Arrange': 'Riordina',
   'Arranged the topology.': 'Topologia riordinata.',
   'Logical topology': 'Topologia logica',
-  'Click a device to select it, double-click to open its settings. To cable two devices, choose Cable and drag from one to the other, or hold Shift while dragging. The lights show each end: green up, amber a mismatch the checks found, red a port that is off or not set up.': 'Clicca un dispositivo per selezionarlo, fai doppio clic per aprirne le impostazioni. Per collegare due dispositivi scegli Cavo e trascina dall\'uno all\'altro, oppure tieni premuto Maiusc mentre trascini. Le luci mostrano ogni estremità: verde attiva, ambra un\'incongruenza trovata dai controlli, rossa una porta spenta o non impostata.',
+  "Double-click a device to open it. Pick Cable and drag between two devices to connect them. Green: up, amber: mismatch, red: off.": "Doppio clic su un dispositivo per aprirlo. Scegli Cavo e trascina tra due dispositivi per collegarli. Verde: attivo, ambra: incongruenza, rosso: spento.",
   'Remove cable': 'Rimuovi il cavo',
   '{name} interface': 'Interfaccia di {name}',
   'Automatic: {cable}': 'Automatico: {cable}',
@@ -121,8 +116,7 @@ export default {
   'Phone': 'Telefonico',
 
   // Page texts that changed with these devices
-  'Add each device in your Packet Tracer lab, work through its sections, and paste its configuration into that device\'s CLI. Commands match the IOS 15 routers, 2960 switches and 3560/3650 Layer 3 switches in Packet Tracer. PCs, servers and wireless devices get the steps to follow in their own windows, and Topology draws the whole lab.': 'Aggiungi ogni dispositivo del tuo lab di Packet Tracer, compila le sue sezioni e incolla la configurazione nella CLI di quel dispositivo. I comandi corrispondono ai router IOS 15, agli switch 2960 e agli switch Layer 3 3560/3650 di Packet Tracer. PC, server e dispositivi wireless ricevono i passi da seguire nelle loro finestre, e Topologia disegna tutto il lab.',
-  'Open a saved <span class="mono">.pkt</span> file to bring in its devices where they sit in the logical view: routers and switches with their running configs, PCs and servers with their addresses, wireless devices with their networks, and the cables between them. You can also drop the file anywhere on the lab builder. The file is read on this device and never uploaded.': 'Apri un file <span class="mono">.pkt</span> salvato per importare i suoi dispositivi nella posizione che hanno nella vista logica: router e switch con le loro running-config, PC e server con i loro indirizzi, dispositivi wireless con le loro reti, e i cavi che li collegano. Puoi anche trascinare il file in un punto qualsiasi del configuratore di lab. Il file viene letto su questo dispositivo e non viene mai caricato.',
+  "Open a <span class=\"mono\">.pkt</span> file or drop it on the page. Nothing is uploaded.": "Apri un file <span class=\"mono\">.pkt</span> o trascinalo sulla pagina. Non viene caricato niente.",
 
   // Setup steps (hosts.js): the comment lines. Menu paths stay as Packet Tracer names them.
   'Desktop > IP Configuration': 'Desktop > IP Configuration',
@@ -262,7 +256,6 @@ export default {
   // Checking the whole lab (labcheck.js)
   'Check the lab': 'Controlla il lab',
   'Check again': 'Controlla di nuovo',
-  'Looks over every device and cable for likely mistakes, and gives the commands that fix them.': 'Esamina ogni dispositivo e ogni cavo in cerca di probabili errori, e dà i comandi che li correggono.',
   '1 possible problem': '1 possibile problema',
   '{n} possible problems': '{n} possibili problemi',
   'Nothing to flag: every check passed on {devices} and {cables}.': 'Niente da segnalare: tutti i controlli sono passati su {devices} e {cables}.',

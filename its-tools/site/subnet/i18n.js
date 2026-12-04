@@ -96,7 +96,7 @@ export function tm(message, depth = 0) {
 }
 
 const ATTRS = ['placeholder', 'title', 'aria-label', 'alt'];
-const SKIP = 'script, style, code, pre, kbd, textarea, [translate="no"], [data-i18n]';
+const SKIP = 'script, style, noscript, code, pre, kbd, textarea, [translate="no"], [data-i18n]';
 const squash = (text) => text.replace(/\s+/g, ' ').trim();
 
 /** Translates static markup in place: data-i18n blocks, text nodes, attributes. */

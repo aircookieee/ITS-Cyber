@@ -17,7 +17,6 @@ body.tool-page { padding: 12px 20px 24px; }
 }
 
 
-.panel-intro { max-width: 44rem; margin-bottom: 24px; color: var(--text-2); }
 .summary { margin-top: 32px; font-size: 16px; line-height: 1.75; max-width: 52rem; color: var(--text-2); }
 .summary strong { font-weight: 500; color: var(--pink); }
 .summary .mono, .steps .mono, .compare-result .mono, .note .mono, .sum-result .mono { color: #fff1f7; }

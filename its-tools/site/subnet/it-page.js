@@ -41,7 +41,7 @@ export default {
   'Prefix or mask': 'Prefisso o maschera',
   '/26, 255.255.255.192 or a wildcard': '/26, 255.255.255.192 o una wildcard',
   'Prefix length': 'Lunghezza del prefisso',
-  'Drag across the bits or use the slider to move the line between network and host bits': 'Trascina sui bit o usa lo slider per spostare la linea tra bit di rete e bit di host',
+  "Drag across the bits to move the prefix": "Trascina sui bit per spostare il prefisso",
   'Result': 'Risultato',
   'Copy result': 'Copia risultato',
   'How it\'s worked out': 'Come si calcola',
@@ -50,7 +50,6 @@ export default {
 
   // IPv4 equal subnets
   'Equal subnets': 'Subnet uguali',
-  'Divide a network into subnets of the same size (FLSM).': 'Dividi una rete in subnet della stessa dimensione (FLSM).',
   'Network': 'Rete',
   'Split by': 'Suddividi per',
   'Number of subnets': 'Numero di subnet',
@@ -63,7 +62,6 @@ export default {
   'Broadcast': 'Broadcast',
 
   // VLSM
-  'Give each LAN or link the smallest subnet that fits. The largest are placed first so every block stays aligned.': 'Assegna a ogni LAN o collegamento la subnet più piccola possibile. Le più grandi vengono collocate per prime, così ogni blocco resta allineato.',
   'Network to divide': 'Rete da dividere',
   'Use /31 for 2-host point-to-point links': 'Usa /31 per i collegamenti punto-punto da 2 host',
   'Name': 'Nome',
@@ -72,7 +70,7 @@ export default {
   'optional': 'facoltativo',
   'Remove': 'Rimuovi',
   'Add subnet': 'Aggiungi subnet',
-  'An interface like g0/0.10 becomes a router-on-a-stick subinterface for VLAN 10': 'Un\'interfaccia come g0/0.10 diventa una sottointerfaccia router-on-a-stick per la VLAN 10',
+  "g0/0.10 becomes a subinterface for VLAN 10": "g0/0.10 diventa una sottointerfaccia per la VLAN 10",
   'Configure in IOS': 'Configura in IOS',
   'Needed': 'Necessari',
   'Usable': 'Utilizzabili',
@@ -81,12 +79,10 @@ export default {
 
   // Route summary
   'Route summary': 'Rotta aggregata',
-  'Find one route that covers a list of networks, and check whether it also covers space you don\'t have.': 'Trova una rotta che copra un elenco di reti e verifica se copre anche spazio che non hai.',
   'Networks, one per line': 'Reti, una per riga',
 
   // IPv4 prefix table
   'IPv4 prefix table': 'Tabella dei prefissi IPv4',
-  'Every prefix length with its mask and size. Select a row to open it in the IPv4 calculator.': 'Ogni lunghezza di prefisso con la sua maschera e dimensione. Seleziona una riga per aprirla nel calcolatore IPv4.',
   'Prefix': 'Prefisso',
   'Subnet mask': 'Subnet mask',
   'Wildcard': 'Wildcard',
@@ -98,14 +94,13 @@ export default {
   'IPv6 calculator': 'Calcolatore IPv6',
   'Short or full form. Add /64 to set the prefix': 'Forma abbreviata o completa. Aggiungi /64 per impostare il prefisso',
   '/0 to /128': 'da /0 a /128',
-  'Each hex digit is 4 bits. Drag across the digits or use the slider to move the prefix line': 'Ogni cifra esadecimale è di 4 bit. Trascina sulle cifre o usa lo slider per spostare la linea del prefisso',
+  "Drag across the digits to move the prefix": "Trascina sulle cifre per spostare il prefisso",
   'Interface ID from a MAC (EUI-64)': 'Interface ID da un MAC (EUI-64)',
   'MAC address': 'Indirizzo MAC',
   'Any format, including Cisco\'s 0001.4295.a1b2': 'Qualsiasi formato, compreso quello Cisco 0001.4295.a1b2',
 
   // IPv6 subnetting
   'IPv6 subnetting': 'Subnetting IPv6',
-  'Divide a prefix into smaller ones, such as a /48 site into /64 LANs.': 'Dividi un prefisso in prefissi più piccoli, ad esempio un sito /48 in LAN /64.',
   'First address': 'Primo indirizzo',
   'Last address': 'Ultimo indirizzo',
 
@@ -130,20 +125,19 @@ export default {
   'Shown before login. Leave it empty for no banner.': 'Mostrato prima del login. Lascialo vuoto per non avere un banner.',
   'Allowed passwords, whole lab': 'Password consentite, in tutto il lab',
   'any password': 'qualsiasi password',
-  'Every password, secret and user secret on every device must be one of these, separated by commas or spaces. Type 5 hashes read from a config are checked too. RADIUS keys and Wi-Fi passwords are left out. Leave it empty to allow any.': 'Ogni password, secret e user secret su ogni dispositivo deve essere una di queste, separate da virgole o spazi. Vengono controllati anche gli hash di tipo 5 letti da una configurazione. Le chiavi RADIUS e le password Wi-Fi sono escluse. Lascia vuoto per consentirle tutte.',
+  "Comma-separated. Leave empty to allow any.": "Separate da virgole. Lascia vuoto per accettarle tutte.",
   'Encrypt passwords in the config (service password-encryption)': 'Cifra le password nella configurazione (service password-encryption)',
   'Don\'t try to resolve mistyped commands (no ip domain-lookup)': 'Non provare a risolvere i comandi digitati male (no ip domain-lookup)',
   'Remove this device': 'Rimuovi questo dispositivo',
 
   // Lab builder: remote access
-  'Telnet sends everything, passwords included, as plain text. SSH encrypts the session and logs in with a local username.': 'Telnet invia tutto, password comprese, in chiaro. SSH cifra la sessione e accede con un nome utente locale.',
   'Allow remote access over SSH only': 'Consenti l\'accesso remoto solo tramite SSH',
   'Domain name': 'Nome di dominio',
   'Username': 'Nome utente',
   'User secret': 'User secret',
   'VTY (Telnet) password': 'Password VTY (Telnet)',
   'Local users': 'Utenti locali',
-  'More accounts in the device\'s own user list, for SSH logins. Privilege 15 starts at the # prompt; leave it empty for the usual 1.': 'Altri account nell\'elenco utenti del dispositivo, per gli accessi SSH. Il privilegio 15 parte dal prompt #; lascia vuoto per il normale 1.',
+  "15 starts at the # prompt. Empty means 1.": "15 parte dal prompt #. Vuoto vale 1.",
   'Add local user': 'Aggiungi utente locale',
   'Hardening': 'Protezione',
   'Idle timeout (minutes)': 'Timeout di inattività (minuti)',
@@ -153,13 +147,13 @@ export default {
   'Keep what you type readable when log messages arrive (logging synchronous)': 'Mantieni leggibile ciò che digiti quando arrivano messaggi di log (logging synchronous)',
 
   // Lab builder: interfaces
-  'IPv4 as 192.168.10.1/24, or dhcp to get one from the ISP. IPv6 as 2001:db8:acad:10::1/64, a /64 followed by eui-64, or autoconfig. A name like g0/0.10 becomes a subinterface for VLAN 10.': 'IPv4 come 192.168.10.1/24, oppure dhcp per ottenerlo dall\'ISP. IPv6 come 2001:db8:acad:10::1/64, un /64 seguito da eui-64, oppure autoconfig. Un nome come g0/0.10 diventa una sottointerfaccia per la VLAN 10.',
-  'vlan 10 makes the gateway for VLAN 10. A port such as g0/1 becomes a routed port with its own address. The DHCP relay forwards a VLAN\'s requests to a server elsewhere.': 'vlan 10 crea il gateway per la VLAN 10. Una porta come g0/1 diventa una porta instradata con un proprio indirizzo. Il DHCP relay inoltra le richieste di una VLAN a un server altrove.',
+  "IPv4 as 192.168.10.1/24 or dhcp, IPv6 as 2001:db8:acad:10::1/64, eui-64 or autoconfig. g0/0.10 is a subinterface for VLAN 10.": "IPv4 come 192.168.10.1/24 o dhcp, IPv6 come 2001:db8:acad:10::1/64, eui-64 o autoconfig. g0/0.10 è una sottointerfaccia per la VLAN 10.",
+  "vlan 10 is the gateway for VLAN 10; a port such as g0/1 becomes a routed port.": "vlan 10 è il gateway della VLAN 10; una porta come g0/1 diventa una porta routed.",
   'Add interface': 'Aggiungi interfaccia',
   'Import VLSM subnets': 'Importa subnet VLSM',
 
   // Lab builder: VLANs and trunks
-  'Ports as f0/1-10 or f0/1-5, f0/7. Each VLAN\'s ports become access ports in that VLAN.': 'Porte come f0/1-10 oppure f0/1-5, f0/7. Le porte di ogni VLAN diventano porte access in quella VLAN.',
+  "Ports as f0/1-10 or f0/1-5, f0/7.": "Porte come f0/1-10 o f0/1-5, f0/7.",
   'Add VLAN': 'Aggiungi VLAN',
   'Trunks': 'Trunk',
   'Trunk ports': 'Porte trunk',
@@ -180,11 +174,11 @@ export default {
   'VTP domain': 'Dominio VTP',
 
   // Lab builder: EtherChannel
-  'Bundle parallel links between two switches into one. Trunk channels use the trunk settings from VLANs and trunks, so leave their member ports out of the trunk ports there.': 'Raggruppa in uno solo i collegamenti paralleli tra due switch. I canali trunk usano le impostazioni trunk di VLAN e trunk, quindi lascia le loro porte membro fuori dalle porte trunk indicate lì.',
+  "Don't list a trunk channel's ports as trunk ports too.": "Non mettere le porte di un channel trunk anche tra le porte trunk.",
   'Add EtherChannel': 'Aggiungi EtherChannel',
 
   // Lab builder: spanning tree
-  'The switch with the lowest bridge priority becomes the root for a VLAN. Write VLANs as 10,20 or 10-30.': 'Lo switch con la priorità bridge più bassa diventa la root per una VLAN. Scrivi le VLAN come 10,20 oppure 10-30.',
+  "VLANs as 10,20 or 10-30.": "VLAN come 10,20 o 10-30.",
   'Mode': 'Modalità',
   'Default (PVST+)': 'Predefinito (PVST+)',
   'Rapid PVST+': 'Rapid PVST+',
@@ -198,7 +192,7 @@ export default {
   'BPDU guard: shut the port if a switch is plugged into it': 'BPDU guard: spegni la porta se ci si collega uno switch',
 
   // Lab builder: layer 2 security
-  'These protect access ports. Uplinks (trunks and EtherChannels) are trusted automatically.': 'Proteggono le porte access. Gli uplink (trunk ed EtherChannel) sono considerati attendibili in automatico.',
+  "Trunks and EtherChannels are trusted automatically.": "Trunk ed EtherChannel sono considerati attendibili in automatico.",
   'Port security: limit how many devices can use each port': 'Port security: limita quanti dispositivi possono usare ogni porta',
   'Ports': 'Porte',
   'MAC addresses per port': 'Indirizzi MAC per porta',
@@ -217,19 +211,19 @@ export default {
   'no limit': 'nessun limite',
 
   // Lab builder: management
-  'A 2960 has no routed ports. You reach it through one VLAN interface, and it needs a default gateway to answer from other subnets.': 'Uno switch 2960 non ha porte instradate. Lo raggiungi tramite un\'interfaccia VLAN e gli serve un default gateway per rispondere da altre subnet.',
+  "Managed through one VLAN interface. Set a default gateway.": "Si gestisce da un'interfaccia VLAN. Imposta un default gateway.",
   'Management VLAN': 'Management VLAN',
   'Switch address': 'Indirizzo dello switch',
   'Default gateway': 'Default gateway',
 
   // Lab builder: DHCP
-  'Tick DHCP pool on an interface to serve its subnet. Each interface\'s IPv6 setting picks SLAAC, stateless DHCPv6 (SLAAC plus DNS) or stateful DHCPv6.': 'Seleziona DHCP pool su un\'interfaccia per servire la sua subnet. L\'impostazione IPv6 di ogni interfaccia sceglie SLAAC, DHCPv6 stateless (SLAAC più DNS) o DHCPv6 stateful.',
+  "Tick DHCP pool on an interface to serve its subnet.": "Seleziona DHCP pool su un'interfaccia per servire la sua subnet.",
   'Addresses kept out of each pool': 'Indirizzi esclusi da ogni pool',
   'DNS server': 'Server DNS',
   'IPv6 DNS server': 'Server DNS IPv6',
 
   // Lab builder: routing
-  'Static routes take an IPv4 or IPv6 destination. The next hop is an address or an exit interface such as s0/0/0. A distance above 1 makes a floating route, used only when the main one fails.': 'Le rotte statiche accettano una destinazione IPv4 o IPv6. Il next hop è un indirizzo o un\'interfaccia di uscita come s0/0/0. Una distanza superiore a 1 crea una rotta flottante, usata solo quando quella principale si guasta.',
+  "The next hop is an address or an exit interface. A distance above 1 makes a floating route.": "Il next hop è un indirizzo o un'interfaccia di uscita. Una distanza sopra 1 crea una rotta floating.",
   'Add static route': 'Aggiungi rotta statica',
   'Dynamic routing': 'Routing dinamico',
   'EIGRP': 'EIGRP',
@@ -255,32 +249,31 @@ export default {
   'Reference bandwidth (Mbit/s)': 'Banda di riferimento (Mbit/s)',
 
   // Lab builder: HSRP
-  'Two routers share a virtual gateway address. Hosts use the virtual address; the router with the higher priority answers for it, and the other takes over if it fails. Give both routers the same group and virtual address.': 'Due router condividono un indirizzo gateway virtuale. Gli host usano l\'indirizzo virtuale; il router con la priorità più alta risponde per esso e l\'altro subentra se questo si guasta. Assegna ai due router lo stesso gruppo e lo stesso indirizzo virtuale.',
+  "Give both routers the same group and virtual address.": "Dai a entrambi i router lo stesso gruppo e lo stesso indirizzo virtuale.",
   'Add HSRP group': 'Aggiungi gruppo HSRP',
   'HSRP version 2': 'HSRP versione 2',
 
   // Lab builder: NAT
-  'In Interfaces, set the LAN interfaces to NAT inside and the ISP link to NAT outside. PAT lets every inside host share one public address.': 'In Interfacce, imposta le interfacce LAN come NAT inside e il collegamento verso l\'ISP come NAT outside. Con il PAT tutti gli host interni condividono un solo indirizzo pubblico.',
+  "In Interfaces, set the LAN side to NAT inside and the ISP link to NAT outside.": "In Interfacce, imposta il lato LAN come NAT inside e il collegamento all'ISP come NAT outside.",
   'Translate inside hosts': 'Traduci gli host interni',
   'No': 'No',
   'PAT on the outside interface': 'PAT sull\'interfaccia esterna',
   'From a pool': 'Da un pool',
   'ACL of inside addresses': 'ACL degli indirizzi interni',
-  'Built from the NAT inside subnets, unless an access list has this number or name.': 'Creata dalle subnet NAT inside, a meno che esista un\'access list con questo numero o nome.',
+  "Leave empty to use the NAT inside subnets.": "Lascia vuoto per usare le subnet NAT inside.",
   'Pool name': 'Nome del pool',
   'First public address': 'Primo indirizzo pubblico',
   'Last public address': 'Ultimo indirizzo pubblico',
   'Overload: share the pool\'s addresses using ports (PAT)': 'Overload: condividi gli indirizzi del pool usando le porte (PAT)',
   'Port forwarding and static NAT': 'Port forwarding e NAT statico',
-  'Make a server inside reachable from outside. Leave the public address empty to use the outside interface\'s own.': 'Rendi raggiungibile dall\'esterno un server interno. Lascia vuoto l\'indirizzo pubblico per usare quello dell\'interfaccia esterna.',
+  "Leave empty to use the outside interface's address.": "Lascia vuoto per usare l'indirizzo dell'interfaccia esterna.",
   'Add port forward': 'Aggiungi port forward',
 
   // Lab builder: access lists (with inline markup)
-  'Write rules as in IOS, with /24 allowed in place of wildcard masks: <span class="mono">permit 192.168.10.0/24</span>, <span class="mono">deny tcp any host 10.0.0.5 eq 80</span>, <span class="mono">permit ip any any</span>. Apply to <span class="mono">g0/0 in</span>, <span class="mono">s0/0/0 out</span> or <span class="mono">vty</span>. Standard ACLs go close to the destination, extended ones close to the source.': 'Scrivi le regole come in IOS, con /24 consentito al posto delle wildcard mask: <span class="mono">permit 192.168.10.0/24</span>, <span class="mono">deny tcp any host 10.0.0.5 eq 80</span>, <span class="mono">permit ip any any</span>. Applica a <span class="mono">g0/0 in</span>, <span class="mono">s0/0/0 out</span> o <span class="mono">vty</span>. Le ACL standard vanno vicino alla destinazione, quelle estese vicino alla sorgente.',
+  "Rules as in IOS, with /24 in place of wildcards: <span class=\"mono\">permit 192.168.10.0/24</span>, <span class=\"mono\">deny tcp any host 10.0.0.5 eq 80</span>. Apply to <span class=\"mono\">g0/0 in</span>, <span class=\"mono\">s0/0/0 out</span> or <span class=\"mono\">vty</span>.": "Regole come in IOS, con /24 al posto delle wildcard: <span class=\"mono\">permit 192.168.10.0/24</span>, <span class=\"mono\">deny tcp any host 10.0.0.5 eq 80</span>. Applica a <span class=\"mono\">g0/0 in</span>, <span class=\"mono\">s0/0/0 out</span> o <span class=\"mono\">vty</span>.",
   'Add access list': 'Aggiungi ACL',
 
   // Lab builder: services
-  'In Packet Tracer, the NTP, syslog and SNMP servers are usually a Server device with that service turned on under Services.': 'In Packet Tracer, i server NTP, syslog e SNMP sono di solito un dispositivo Server con quel servizio attivato in Services.',
   'NTP server': 'Server NTP',
   'Syslog server': 'Server syslog',
   'Send messages up to': 'Invia messaggi fino al livello',
@@ -299,7 +292,6 @@ export default {
   'Turn off CDP (no cdp run)': 'Disattiva CDP (no cdp run)',
 
   // Lab builder: cabling
-  'List which interfaces are cabled together, as in your topology. Each link is checked for matching subnets, trunk and VLAN settings, EtherChannel modes, routing neighbors and port protections.': 'Indica quali interfacce sono collegate tra loro con un cavo, come nella tua topologia. Ogni collegamento viene controllato per subnet corrispondenti, impostazioni di trunk e VLAN, modalità EtherChannel, vicini di routing e protezioni delle porte.',
   'Add link': 'Aggiungi collegamento',
 
   // Lab builder: reading a lab or a running-config
@@ -307,7 +299,7 @@ export default {
   'Open a .pkt file': 'Apri un file .pkt',
   'Add to this lab instead of replacing it': 'Aggiungi a questo lab invece di sostituirlo',
   'Running-config': 'Running-config',
-  'On the device, run <span class="mono">show running-config</span>, press space until the end, then copy it and paste it here. Passwords saved with type 7 are decoded; secrets stored as a hash have to be typed again.': 'Sul dispositivo esegui <span class="mono">show running-config</span>, premi spazio fino alla fine, poi copiala e incollala qui. Le password salvate con tipo 7 vengono decodificate; i secret salvati come hash vanno digitati di nuovo.',
+  "Paste the output of <span class=\"mono\">show running-config</span>. Hashed secrets need to be typed again.": "Incolla l'output di <span class=\"mono\">show running-config</span>. I secret in hash vanno riscritti.",
   'Running configuration': 'Running-config',
   'Replace the selected device': 'Sostituisci il dispositivo selezionato',
   'Add as a new device': 'Aggiungi come nuovo dispositivo',
@@ -320,7 +312,6 @@ export default {
   'Start with enable and configure terminal, end with write memory': 'Inizia con enable e configure terminal, termina con write memory',
 
   // Command reference
-  'IOS commands used in the course, by topic. The prompt shows the mode each command is typed in.': 'Comandi IOS usati nel corso, per argomento. Il prompt mostra la modalità in cui si digita ogni comando.',
   'Search': 'Cerca',
   'Topic': 'Argomento',
 
