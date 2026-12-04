@@ -3,7 +3,7 @@ import './i18n.js';
 import * as ip from './ipv4.js';
 
 import { t, tm } from './i18n.js';
-import { $, $$, count, plural, esc, mono, breakable, tally, saved, save, sessionKey, setMessage, showError, copyText, localized } from './ui.js';
+import { $, $$, count, plural, esc, mono, breakable, tally, moreRow, saved, save, sessionKey, setMessage, showError, copyText, localized } from './ui.js';
 import * as v6view from './v6view.js';
 import * as ios from './ios.js';
 import * as iosref from './iosref.js';
@@ -30,6 +30,9 @@ function selectView(name) {
     else link.removeAttribute('aria-current');
   }
   for (const view of $$('.view')) view.hidden = view.id !== `view-${name}`;
+  // Each view gets its own tab title, so tabs and history tell them apart.
+  const heading = $(`#view-${name} .view-title`)?.textContent.trim();
+  if (heading) document.title = `${heading} · cookiebox.moe`;
   if (location.hash.slice(1) !== name) history.replaceState(null, '', `#${name}`);
   save({ tab: name });
   if (name === 'calc') positionBits();
@@ -93,6 +96,20 @@ for (const button of $$('.nav-fold')) {
     apply();
     save({ foldedGroups: [...folded] });
   });
+}
+
+// On narrow screens each group is one row that scrolls sideways; its edges
+// fade where more links are hidden, so it reads as scrollable.
+for (const group of $$('.nav-group')) {
+  const edges = () => {
+    const more = group.scrollWidth - group.clientWidth;
+    group.classList.toggle('more-start', more > 1 && group.scrollLeft > 1);
+    group.classList.toggle('more-end', more > 1 && group.scrollLeft < more - 1);
+  };
+  group.addEventListener('scroll', edges, { passive: true });
+  new ResizeObserver(edges).observe(group);
+  // The links get wider once the web font arrives.
+  document.fonts.ready.then(edges);
 }
 
 window.addEventListener('hashchange', () => {
@@ -427,9 +444,12 @@ $('[data-copy="calc"]').addEventListener('click', (event) => {
 const splitNetwork = $('#split-network');
 const splitValue = $('#split-value');
 const splitModes = $$('input[name="split-mode"]');
+const SPLIT_PAGE = 64;
 const SPLIT_LIMIT = 1024;
 const COPY_LIMIT = 65536;
 let splitResult = null;
+// Rows on screen: the first page, and more with each Show more, up to the limit.
+let splitShown = { key: '', rows: SPLIT_PAGE };
 
 function splitMode() {
   return splitModes.find((radio) => radio.checked).value;
@@ -491,7 +511,9 @@ function renderSplit() {
   if (newPrefix >= 31) summary += ` ${t('/{newPrefix} subnets have no network or broadcast address.', { newPrefix })}`;
   $('#split-summary').innerHTML = summary;
 
-  const shown = Math.min(split.count, SPLIT_LIMIT);
+  const key = `${base}/${prefix}/${newPrefix}`;
+  if (splitShown.key !== key) splitShown = { key, rows: SPLIT_PAGE };
+  const shown = Math.min(split.count, splitShown.rows);
   $('#split-count').innerHTML = tally(shown < split.count ? t('Showing the first {shown} of {total} subnets', { shown: count(shown), total: count(split.count) }) : plural(split.count, t('subnet'), t('subnets')));
   let rows = '';
   for (let i = 0; i < shown; i++) {
@@ -499,9 +521,15 @@ function renderSplit() {
     const broadcast = newPrefix >= 31 ? '—' : fmt(s.broadcast);
     rows += `<tr><td class="n">${i + 1}</td><td>${cidr(s.network, newPrefix)}</td><td>${fmt(s.first)}</td><td>${fmt(s.last)}</td><td>${broadcast}</td></tr>`;
   }
-  if (shown < split.count) rows += `<tr class="more"><td colspan="5">${t('{rest} more not shown. Copy table includes up to {limit} rows.', { rest: count(split.count - shown), limit: count(COPY_LIMIT) })}</td></tr>`;
+  if (shown < split.count) rows += `<tr class="more"><td colspan="5">${moreRow(count(split.count - shown), shown < SPLIT_LIMIT, COPY_LIMIT)}</td></tr>`;
   $('#split-rows').innerHTML = rows;
 }
+
+$('#split-rows').addEventListener('click', (event) => {
+  if (!event.target.closest('[data-more]')) return;
+  splitShown.rows = Math.min(SPLIT_LIMIT, splitShown.rows * 4);
+  renderSplit();
+});
 
 splitNetwork.addEventListener('input', renderSplit);
 splitValue.addEventListener('input', renderSplit);

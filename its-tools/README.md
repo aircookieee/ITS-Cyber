@@ -18,8 +18,10 @@ Then open http://127.0.0.1:4180/site/ for the site and
 http://127.0.0.1:4180/tests/ios.test.html (or any other test page) for the
 tests. Each test page prints how many checks passed.
 
-When a script or stylesheet changes, bump the `?v=` date in
-`site/subnet/index.html` so browsers and Cloudflare fetch the new copy.
+When a script or stylesheet changes, bump the `?v=` date in the pages
+(`site/index.html`, `site/404.html`, `site/subnet/index.html`), everywhere in
+each file, so browsers and Cloudflare fetch the new copy: files with `?v=` are
+cached for a year.
 
 ## Deploying
 
@@ -40,3 +42,9 @@ Then, from this folder in Git Bash, for the first deploy and each update:
 It copies the site and the Docker files to `~/its-tools` on aurora and runs
 `docker compose up -d --build` there. It logs in as the `aurora-claude` host
 from `~/.ssh/config`; pass another host as the first argument.
+
+`nginx.conf` sets the caching and `headers.conf` the security headers,
+including a Content-Security-Policy: scripts must be files on this site, or
+inline with `nonce="CSP_NONCE"`, which nginx swaps for a fresh value on each
+request. A new inline script without it is blocked on the server (the local
+`serve.py` sends no policy, so check on aurora).

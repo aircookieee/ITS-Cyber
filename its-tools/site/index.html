@@ -3,28 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tools · cookiebox.moe</title>
-  <meta name="description" content="Network and security calculators for lab work in the ITS cybersecurity course.">
+  <title data-it="Strumenti · cookiebox.moe">Tools · cookiebox.moe</title>
+  <meta name="description" content="Network and security calculators for lab work in the ITS cybersecurity course." data-it="Calcolatori di rete e sicurezza per i laboratori del corso di cybersecurity ITS.">
   <meta name="theme-color" content="#17131f">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500&display=swap">
-  <link rel="stylesheet" href="assets/site.css">
-  <link rel="stylesheet" href="assets/home.css">
+  <link rel="preload" href="assets/fonts/m-plus-rounded-1c-500.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/site.css?v=2026-12-07">
+  <link rel="stylesheet" href="assets/home.css?v=2026-12-07">
 </head>
 <body>
   <main class="window home-window">
     <header class="window-head">
       <div>
-        <h1>Tools</h1>
-        <p class="subtitle">Calculators and references for the ITS cybersecurity course</p>
+        <h1 data-it="Strumenti">Tools</h1>
+        <p class="subtitle" data-it="Calcolatori e riferimenti per il corso di cybersecurity ITS">Calculators and references for the ITS cybersecurity course</p>
       </div>
     </header>
 
     <div class="window-body">
       <section class="panel-box" aria-labelledby="networking">
-        <h2 class="section-title" id="networking">Networking</h2>
+        <h2 class="section-title" id="networking" data-it="Reti">Networking</h2>
         <ul class="tool-list" role="list">
           <li>
             <a class="tool-row" href="subnet/">
@@ -32,15 +30,23 @@
                 <svg viewBox="0 0 32 32"><rect x="11" y="4" width="10" height="7" rx="2"/><rect x="3" y="21" width="10" height="7" rx="2"/><rect x="19" y="21" width="10" height="7" rx="2"/><path d="M16 11v5M8 21v-5h16v5"/></svg>
               </span>
               <span class="tool-text">
-                <span class="tool-name">Network calculator</span>
-                <span class="tool-desc">IPv4 and IPv6 subnetting, VLSM, route summaries and practice exercises, plus a Packet Tracer lab builder and an IOS command reference.</span>
+                <span class="tool-name" data-it="Calcolatore di rete">Network calculator</span>
+                <span class="tool-desc" data-it="Subnetting IPv4 e IPv6, VLSM, rotte aggregate ed esercizi, più un configuratore di lab per Packet Tracer e una guida ai comandi IOS.">IPv4 and IPv6 subnetting, VLSM, route summaries and practice exercises, plus a Packet Tracer lab builder and an IOS command reference.</span>
               </span>
-              <span class="button small tool-open">Open</span>
+              <span class="button small tool-open" data-it="Apri">Open</span>
             </a>
           </li>
         </ul>
       </section>
+
+      <div class="home-foot">
+        <div class="lang-switch" role="group" aria-label="Interface language" data-it-label="Lingua dell'interfaccia">
+          <button type="button" data-lang="en" lang="en" translate="no"><span>English</span></button>
+          <button type="button" data-lang="it" lang="it" translate="no"><span>Italiano</span></button>
+        </div>
+      </div>
     </div>
   </main>
+  <script src="assets/home.js?v=2026-12-07"></script>
 </body>
 </html>

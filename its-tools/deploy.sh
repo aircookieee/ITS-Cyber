@@ -6,5 +6,5 @@ set -eu
 host=${1:-aurora-claude}
 dir=${2:-its-tools}
 cd "$(dirname "$0")"
-tar -czf - Dockerfile nginx.conf compose.yaml .dockerignore site |
+tar -czf - Dockerfile nginx.conf headers.conf compose.yaml .dockerignore site |
   ssh "$host" "mkdir -p '$dir' && cd '$dir' && rm -rf site && tar -xzf - && docker compose up -d --build --remove-orphans && docker compose ps"

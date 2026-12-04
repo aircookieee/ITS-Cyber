@@ -12,6 +12,11 @@ export const esc = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&a
 // prefix, never inside a number ("192.168.10.64/2" + "6").
 export const breakable = (text) => esc(text).replace(/([.:])(?=\w)/g, '$1<wbr>').replace(/\/(?=\d)/g, '<wbr>/');
 // A count line such as "8 subnets": the figures stand out, the words stay quiet.
+// The last row of a long subnet table: how many are left, and a button for more
+// until the table reaches its limit. `rest` is already formatted.
+export const moreRow = (rest, canShowMore, copyLimit = 65536) => (canShowMore
+  ? `${esc(t('{rest} more subnets.', { rest }))} <button class="button small" type="button" data-more><span>${esc(t('Show more'))}</span></button>`
+  : esc(t('{rest} more not shown. Copy table includes up to {limit} rows.', { rest, limit: count(copyLimit) })));
 export const tally = (text) => esc(text).replace(/\d(?:[\d.,]*\d)?/g, '<b class="tally">$&</b>');
 export const mono = (text) => `<span class="mono">${esc(text)}</span>`;
 export const COPY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
@@ -38,6 +43,10 @@ export const localized = (error) => Object.assign(error, { localized: true });
 export function setMessage(input, message, fallback) {
   const node = document.getElementById(input.getAttribute('aria-describedby'));
   input.setAttribute('aria-invalid', message ? 'true' : 'false');
+  // While a main input is wrong, the result below still shows the last good
+  // value, so it is dimmed to show it is out of date.
+  const row = input.closest('.input-row');
+  row?.closest('.view')?.classList.toggle('stale', Boolean(row.querySelector('[aria-invalid="true"]')));
   if (!node) return;
   node.className = message ? 'error' : 'hint';
   node.textContent = message ? tm(message) : fallback;

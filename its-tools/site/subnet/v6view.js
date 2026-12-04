@@ -1,7 +1,7 @@
 // IPv6 calculator and subnetting views.
 import * as v6 from './ipv6.js';
 import { t, tm } from './i18n.js';
-import { $, $$, count, plural, mono, esc, breakable, tally, saved, save, setMessage, showError, copyText, boundaryPosition, localized } from './ui.js';
+import { $, $$, count, plural, mono, esc, breakable, tally, moreRow, saved, save, setMessage, showError, copyText, boundaryPosition, localized } from './ui.js';
 
 const ORDINAL = [t('1st'), t('2nd'), t('3rd'), t('4th'), t('5th'), t('6th'), t('7th'), t('8th')];
 const PREFIX_HINT = t('/0 to /128');
@@ -295,9 +295,11 @@ $('[data-copy="v6calc"]').addEventListener('click', (event) => {
 const splitNetwork = $('#v6split-network');
 const splitValue = $('#v6split-value');
 const splitModes = $$('input[name="v6split-mode"]');
+const PAGE = 64;
 const LIMIT = 1024;
 const COPY_LIMIT = 65536;
 let splitResult = null;
+let splitShown = { key: '', rows: PAGE };
 
 const splitMode = () => splitModes.find((radio) => radio.checked).value;
 
@@ -364,16 +366,24 @@ function renderSplit() {
   if (newPrefix > 64 && newPrefix < 127) summary += ` ${t('Prefixes longer than /64 stop SLAAC from working. Use /64 for LANs, /127 for point-to-point links.')}`;
   $('#v6split-summary').innerHTML = summary;
 
-  const shown = split.count < BigInt(LIMIT) ? Number(split.count) : LIMIT;
+  const key = `${base}/${prefix}/${newPrefix}`;
+  if (splitShown.key !== key) splitShown = { key, rows: PAGE };
+  const shown = split.count < BigInt(splitShown.rows) ? Number(split.count) : splitShown.rows;
   $('#v6split-count').innerHTML = tally(BigInt(shown) < split.count ? t('Showing the first {shown} of {total} subnets', { shown: count(shown), total: big(split.count) }) : plural(split.count, t('subnet'), t('subnets')));
   let rows = '';
   for (let i = 0; i < shown; i++) {
     const s = split.at(i);
     rows += `<tr><td class="n">${i + 1}</td><td>${short(s.network)}/${newPrefix}</td><td>${short(s.network)}</td><td>${short(s.last)}</td></tr>`;
   }
-  if (BigInt(shown) < split.count) rows += `<tr class="more"><td colspan="4">${t('{rest} more not shown. Copy table includes up to {limit} rows.', { rest: big(split.count - BigInt(shown)), limit: count(COPY_LIMIT) })}</td></tr>`;
+  if (BigInt(shown) < split.count) rows += `<tr class="more"><td colspan="4">${moreRow(big(split.count - BigInt(shown)), shown < LIMIT, COPY_LIMIT)}</td></tr>`;
   $('#v6split-rows').innerHTML = rows;
 }
+
+$('#v6split-rows').addEventListener('click', (event) => {
+  if (!event.target.closest('[data-more]')) return;
+  splitShown.rows = Math.min(LIMIT, splitShown.rows * 4);
+  renderSplit();
+});
 
 splitNetwork.addEventListener('input', renderSplit);
 splitValue.addEventListener('input', renderSplit);

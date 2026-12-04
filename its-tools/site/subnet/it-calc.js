@@ -102,6 +102,8 @@ export default {
   '/{newPrefix} subnets have no network or broadcast address.': 'Le subnet /{newPrefix} non hanno indirizzo di rete né di broadcast.',
   'Showing the first {shown} of {total} subnets': 'Mostro le prime {shown} di {total} subnet',
   '{rest} more not shown. Copy table includes up to {limit} rows.': 'Altre {rest} non mostrate. Copia tabella include fino a {limit} righe.',
+  '{rest} more subnets.': 'Altre {rest} subnet.',
+  'Show more': 'Mostra altre',
 
   // VLSM
   'Sales': 'Vendite',

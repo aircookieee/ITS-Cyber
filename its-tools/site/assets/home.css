@@ -41,3 +41,10 @@
   .tool-orb svg { width: 24px; height: 24px; }
   .tool-open { display: none; }
 }
+
+.home-foot { display: flex; justify-content: flex-end; margin-top: 20px; }
+.home-foot .lang-switch { width: 220px; }
+
+/* The 404 page. */
+.not-found { margin: 0 0 18px; text-align: center; font-size: 15px; line-height: 1.6; color: var(--text-2); }
+.not-found:last-child { margin-bottom: 0; }
