@@ -1,11 +1,11 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>Packet Tracer file reader tests</title>
-<!-- Serve the repo root (python .claude/serve.py 4180) and open /tests/pkt.test.html. -->
+<!-- Run python its-tools/serve.py and open /tests/pkt.test.html. -->
 <pre id="out">Running…</pre>
 <script type="module">
-import { twofish, decodePkt, readPktXml, builderType } from '../tools/subnet/pkt.js';
-import { parseRunningConfig } from '../tools/subnet/iosparse.js';
+import { twofish, decodePkt, readPktXml, builderType } from '../site/subnet/pkt.js';
+import { parseRunningConfig } from '../site/subnet/iosparse.js';
 
 const results = [];
 function eq(name, actual, expected) {
@@ -53,15 +53,15 @@ eq('type hint', parseRunningConfig('hostname S9\ninterface FastEthernet1/1\n', {
 eq('interface lines left out', parseRunningConfig('hostname R1\ninterface Serial0/0/0\n ip address 10.0.0.1 255.255.255.252\n bandwidth 128\n').notes,
   ['Not covered by the builder, so left out: s0/0/0: bandwidth 128.']);
 
-// The lab files in the repo.
+// Lab files from the lessons, copied into fixtures/.
 const LABS = {
-  'Lezioni/introRouting.pkt': { ios: ['R1', 'R2', 'R3', 'SW0', 'SW1', 'SW3'] },
-  'Lezioni/comandi1.pkt': { ios: ['SW0', 'SW1', 'GATEWAY', 'SW3'] },
-  'Lezioni/VLANs.pkt': { ios: ['SW0', 'SW1', 'SW0(1)', 'SW1(1)', 'GATEWAY', 'GATEWAY1'] },
+  'introRouting.pkt': { ios: ['R1', 'R2', 'R3', 'SW0', 'SW1', 'SW3'] },
+  'comandi1.pkt': { ios: ['SW0', 'SW1', 'GATEWAY', 'SW3'] },
+  'VLANs.pkt': { ios: ['SW0', 'SW1', 'SW0(1)', 'SW1(1)', 'GATEWAY', 'GATEWAY1'] },
 };
 for (const [file, expected] of Object.entries(LABS)) {
   try {
-    const response = await fetch(`../Sistemi/Packet%20Tracer/${file}`);
+    const response = await fetch(`fixtures/${file}`);
     const lab = readPktXml(await decodePkt(await response.arrayBuffer()));
     const ios = lab.devices.filter((d) => ['router', 'switch', 'l3switch'].includes(builderType(d.kind)) && d.config);
     eq(`${file} devices`, ios.map((d) => d.name), expected.ios);
@@ -73,7 +73,7 @@ for (const [file, expected] of Object.entries(LABS)) {
 
 // PCs, servers and wireless devices, with their place in the logical view.
 try {
-  const response = await fetch('../Sistemi/Packet%20Tracer/Lezioni/NAT-portForwarding.pkt');
+  const response = await fetch('fixtures/NAT-portForwarding.pkt');
   const lab = readPktXml(await decodePkt(await response.arrayBuffer()));
   const by = (name) => lab.devices.find((d) => d.name === name);
   eq('pc settings', by('PC0').settings, { ipMode: 'static', ipv4: '10.0.0.1/8', gateway: '10.0.0.254', dns: '' });

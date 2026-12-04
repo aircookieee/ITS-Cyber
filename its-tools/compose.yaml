@@ -1,0 +1,21 @@
+# its.cookiebox.moe: nginx serving site/ on port 4180 of the host.
+# The Cloudflare Tunnel already running on the server routes the hostname here
+# (public hostname its.cookiebox.moe -> http://192.168.0.101:4180).
+services:
+  web:
+    build: .
+    image: its-tools:latest
+    container_name: its-tools
+    restart: unless-stopped
+    ports:
+      - "4180:80"
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+      - /tmp
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

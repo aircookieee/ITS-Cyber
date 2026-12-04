@@ -2,15 +2,15 @@
 <html lang="it">
 <meta charset="utf-8">
 <title>Italian interface checks</title>
-<!-- Serve the repo root and open /tests/i18n.test.html. The page is lang="it",
+<!-- Run python its-tools/serve.py and open /tests/i18n.test.html. The page is lang="it",
      so i18n.js loads the Italian dictionary. It checks every entry, then runs
      the lab builder's own tests and lists the messages they produce that the
      dictionary can't translate. -->
 <pre id="summary">Running…</pre>
 <pre id="out" hidden></pre>
 <script type="module">
-import { t, tm, lang } from '../tools/subnet/i18n.js';
-import dict from '../tools/subnet/it.js';
+import { t, tm, lang } from '../site/subnet/i18n.js';
+import dict from '../site/subnet/it.js';
 
 const problems = [];
 const slots = (text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
@@ -44,10 +44,10 @@ function collect(result) {
 }
 const source = await (await fetch('ios.test.html')).text();
 let code = source.match(/<script type="module">([\s\S]*?)<\/script>/)[1]
-  .replace("import * as g from '../tools/subnet/iosgen.js';", "import * as g0 from '/tools/subnet/iosgen.js';\nconst g = new Proxy(g0, { get: (m, k) => typeof m[k] === 'function' ? (...a) => window.collect(m[k](...a)) : m[k] });")
-  .replace("import { parseRunningConfig, decodeType7 } from '../tools/subnet/iosparse.js';", "import { parseRunningConfig as p0, decodeType7 } from '/tools/subnet/iosparse.js';\nconst parseRunningConfig = (...a) => window.collect(p0(...a));")
-  .replaceAll("'../tools/subnet/", "'/tools/subnet/")
-  .replaceAll("'/tools/subnet/", `'${location.origin}/tools/subnet/`);
+  .replace("import * as g from '../site/subnet/iosgen.js';", "import * as g0 from '/site/subnet/iosgen.js';\nconst g = new Proxy(g0, { get: (m, k) => typeof m[k] === 'function' ? (...a) => window.collect(m[k](...a)) : m[k] });")
+  .replace("import { parseRunningConfig, decodeType7 } from '../site/subnet/iosparse.js';", "import { parseRunningConfig as p0, decodeType7 } from '/site/subnet/iosparse.js';\nconst parseRunningConfig = (...a) => window.collect(p0(...a));")
+  .replaceAll("'../site/subnet/", "'/site/subnet/")
+  .replaceAll("'/site/subnet/", `'${location.origin}/site/subnet/`);
 window.collect = collect;
 const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
 await import(url);

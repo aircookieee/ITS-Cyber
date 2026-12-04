@@ -1,10 +1,10 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>ipv6.js tests</title>
-<!-- Serve the repo root (python -m http.server 4180) and open /tests/ipv6.test.html. -->
+<!-- Run python its-tools/serve.py and open /tests/ipv6.test.html. -->
 <pre id="out">Running…</pre>
 <script type="module">
-import * as v6 from '../tools/subnet/ipv6.js';
+import * as v6 from '../site/subnet/ipv6.js';
 
 const results = [];
 function eq(name, actual, expected) {

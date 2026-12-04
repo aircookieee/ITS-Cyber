@@ -5,7 +5,7 @@
       "name": "tools",
       "runtimeExecutable": "python",
       "runtimeArgs": [
-        ".claude/serve.py",
+        "its-tools/serve.py",
         "4180"
       ],
       "port": 4180,

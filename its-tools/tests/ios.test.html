@@ -1,13 +1,13 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>IOS lab builder tests</title>
-<!-- Serve the repo root (python -m http.server 4180) and open /tests/ios.test.html. -->
+<!-- Run python its-tools/serve.py and open /tests/ios.test.html. -->
 <pre id="out">Running…</pre>
 <script type="module">
-import * as g from '../tools/subnet/iosgen.js';
-import { parseRunningConfig, decodeType7 } from '../tools/subnet/iosparse.js';
-import { md5crypt, matchesMd5 } from '../tools/subnet/md5crypt.js';
-import { routingProblems, reviewLab } from '../tools/subnet/labcheck.js';
+import * as g from '../site/subnet/iosgen.js';
+import { parseRunningConfig, decodeType7 } from '../site/subnet/iosparse.js';
+import { md5crypt, matchesMd5 } from '../site/subnet/md5crypt.js';
+import { routingProblems, reviewLab } from '../site/subnet/labcheck.js';
 
 const results = [];
 function eq(name, actual, expected) {

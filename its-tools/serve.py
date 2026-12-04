@@ -1,6 +1,8 @@
-"""Local preview server for /tools that tells the browser not to cache.
+"""Local preview server for this project that tells the browser not to cache.
 
-python .claude/serve.py [port]   (run from the repo root)
+python its-tools/serve.py [port]
+
+The site is at /site/ and the test pages at /tests/.
 """
 import sys
 from functools import partial
@@ -15,7 +17,7 @@ class NoCacheHandler(SimpleHTTPRequestHandler):
 
 
 port = int(sys.argv[1]) if len(sys.argv) > 1 else 4180
-root = Path(__file__).resolve().parent.parent
+root = Path(__file__).resolve().parent
 handler = partial(NoCacheHandler, directory=str(root))
-print(f"Serving {root} at http://127.0.0.1:{port}/tools/", flush=True)
+print(f"Serving {root} at http://127.0.0.1:{port}/site/ (tests in /tests/)", flush=True)
 ThreadingHTTPServer(("127.0.0.1", port), handler).serve_forever()
