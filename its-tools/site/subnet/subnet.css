@@ -762,6 +762,19 @@ table { width: 100%; border-collapse: collapse; }
 /* Command reference */
 .ref-count { margin: 16px 0 0; }
 .ref-group { margin-top: 28px; }
+
+/* Configurations by topic */
+.topic-picker { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 14px; }
+.topic-chip { min-height: 32px; padding: 0 14px; border: 0; border-radius: 16px; background: rgb(102 89 107 / 40%); color: var(--text-2); font: inherit; font-size: 13.5px; cursor: pointer; transition: background-color 140ms var(--ease), color 140ms var(--ease); }
+.topic-chip:hover { background: rgb(122 106 128 / 55%); color: #fff1f7; }
+.topic-chip[aria-pressed='true'] { background: var(--magenta); color: #fff6fb; }
+.topic-chip:focus-visible { outline: 2px solid #fff2fb; outline-offset: 2px; }
+.topics-out { display: grid; gap: 14px; margin-top: 20px; }
+.topics-out .section-title { margin: 0; }
+.topic-dev strong { color: #fff1f7; font-weight: 500; }
+.topic-dev span { margin-left: 6px; color: var(--text-3); font-size: 13px; }
+.topics-out .code { margin: 0; padding: 10px 14px; font-size: 13px; min-height: 0; max-height: none; white-space: pre-wrap; }
+.topics-out .gui .code { color: var(--text-2); }
 .ref-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; }
 .ref-row { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 4px 24px; padding: 10px 14px; border-radius: 10px; }
 .ref-row:nth-child(odd) { background: rgb(23 20 31 / 70%); }
