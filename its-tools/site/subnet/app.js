@@ -8,6 +8,7 @@ import * as v6view from './v6view.js';
 import * as ios from './ios.js';
 import * as iosref from './iosref.js';
 import * as topics from './topics.js';
+import * as acl from './acl.js';
 import * as v6 from './ipv6.js';
 import './rail.js';
 
@@ -1060,6 +1061,7 @@ v6view.init();
 ios.init({ vlsmAllocations: () => vlsmResult?.allocations });
 iosref.init();
 topics.init();
+acl.init();
 selectView(location.hash.slice(1) || saved.tab || 'calc');
 new ResizeObserver(() => positionBits()).observe(bitsEl);
 document.fonts?.ready.then(positionBits);

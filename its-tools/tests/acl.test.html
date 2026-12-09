@@ -1,0 +1,114 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>acl.js tests</title>
+<!-- Run python its-tools/serve.py and open /tests/acl.test.html. -->
+<pre id="out">Running…</pre>
+<script type="module">
+import { parseMatch, parsePort, parseIcmp, compileRule, buildAcl, decide } from '../site/subnet/acl.js';
+import { parseAddress as A } from '../site/subnet/ipv4.js';
+
+const results = [];
+function eq(name, actual, expected) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  results.push({ name, ok: a === e, detail: a === e ? '' : `expected ${e}, got ${a}` });
+}
+function throws(name, fn) {
+  try { fn(); results.push({ name, ok: false, detail: 'did not throw' }); }
+  catch (error) { results.push({ name, ok: true, detail: error.message }); }
+}
+const line = (rule, ext = true) => compileRule({ action: 'permit', proto: 'ip', src: 'any', dst: 'any', port: '', ...rule }, ext).line;
+const acl = (type, rules, extra = {}) => buildAcl({ type, name: type === 'extended' ? '100' : '10', apply: 'none', rules, ...extra });
+
+// Addresses
+eq('any', line({ src: 'any' }, false), 'permit any');
+eq('bare address is a host', line({ src: '10.0.0.5' }, false), 'permit host 10.0.0.5');
+eq('host keyword', line({ src: 'HOST 10.0.0.5' }, false), 'permit host 10.0.0.5');
+eq('prefix to wildcard', line({ src: '192.168.10.0/24' }, false), 'permit 192.168.10.0 0.0.0.255');
+eq('/32 is a host', line({ src: '10.1.1.1/32' }, false), 'permit host 10.1.1.1');
+eq('/0 is any', line({ src: '0.0.0.0/0' }, false), 'permit any');
+eq('wildcard kept', line({ src: '172.16.0.0 0.0.15.255' }, false), 'permit 172.16.0.0 0.0.15.255');
+eq('subnet mask turned into wildcard', line({ src: '192.168.10.0 255.255.255.0' }, false), 'permit 192.168.10.0 0.0.0.255');
+eq('mask note', parseMatch('192.168.10.0 255.255.255.0').notes.length, 1);
+eq('host bits cleared', line({ src: '192.168.10.77/24' }, false), 'permit 192.168.10.0 0.0.0.255');
+eq('host bits note', parseMatch('192.168.10.77/24').notes.length, 1);
+eq('non-contiguous wildcard allowed', line({ src: '192.168.0.0 0.0.254.255' }, false), 'permit 192.168.0.0 0.0.254.255');
+throws('reject empty', () => parseMatch(''));
+throws('reject /33', () => parseMatch('10.0.0.0/33'));
+throws('reject junk', () => parseMatch('10.0.0'));
+
+// Ports and ICMP
+eq('port by name', parsePort('www').ranges, [[80, 80]]);
+eq('port gt', parsePort('gt 1023').ranges, [[1024, 65535]]);
+eq('port neq', parsePort('neq 23').ranges, [[0, 22], [24, 65535]]);
+eq('port range dash', parsePort('21-20').ranges, [[20, 21]]);
+eq('empty port is any', parsePort(''), null);
+throws('reject port 70000', () => parsePort('70000'));
+throws('reject unknown port name', () => parsePort('gopher'));
+eq('icmp by number', parseIcmp('8'), 'echo');
+eq('icmp ping', parseIcmp('ping'), 'echo');
+throws('reject icmp type', () => parseIcmp('redirect'));
+eq('extended tcp line', line({ proto: 'tcp', src: '192.168.20.0/24', dst: 'host 192.168.10.100', port: 'www' }),
+  'permit tcp 192.168.20.0 0.0.0.255 host 192.168.10.100 eq 80');
+eq('extended range line', line({ proto: 'tcp', port: 'range 20 21' }), 'permit tcp any any range 20 21');
+eq('extended icmp line', line({ action: 'deny', proto: 'icmp', port: 'echo' }), 'deny icmp any any echo');
+eq('port dropped for ip', line({ proto: 'ip', port: '80' }), 'permit ip any any');
+eq('tftp over tcp note', compileRule({ action: 'permit', proto: 'tcp', src: 'any', dst: 'any', port: '69' }, true).notes.length, 1);
+
+// Names and numbers
+eq('standard 10 ok', acl('standard', []).error, undefined);
+eq('standard 100 rejected', Boolean(buildAcl({ type: 'standard', name: '100', rules: [] }).error), true);
+eq('extended 2000 ok', buildAcl({ type: 'extended', name: '2000', rules: [] }).error, undefined);
+eq('name with space rejected', Boolean(buildAcl({ type: 'standard', name: 'MY LIST', rules: [] }).error), true);
+
+// Config
+eq('numbered config', acl('standard', [{ action: 'deny', src: 'host 192.168.20.50' }, { action: 'permit', src: 'any' }], { apply: 'if', iface: 'g0/0', dir: 'out' }).config,
+  ['access-list 10 deny host 192.168.20.50', 'access-list 10 permit any', 'interface g0/0', ' ip access-group 10 out', ' exit']);
+eq('named config with replace and vty', buildAcl({ type: 'standard', name: 'ADMIN', replace: true, apply: 'vty', rules: [{ action: 'permit', src: '192.168.10.50' }] }).config,
+  ['no ip access-list standard ADMIN', 'ip access-list standard ADMIN', ' permit host 192.168.10.50', ' exit', 'line vty 0 4', ' access-class ADMIN in', ' exit']);
+eq('blank rows left out', acl('standard', [{ action: 'permit', src: '' }, { action: 'permit', src: 'any' }]).config, ['access-list 10 permit any']);
+eq('bad row left out, error kept', acl('standard', [{ action: 'permit', src: '10.0.0.300' }, { action: 'deny', src: 'any' }]).rows[0].error !== undefined, true);
+eq('missing interface', Boolean(acl('standard', [], { apply: 'if', iface: '' }).applyError), true);
+
+// Shadowed lines and warnings
+const shadow = acl('extended', [
+  { action: 'permit', proto: 'ip', src: 'any', dst: 'any' },
+  { action: 'deny', proto: 'icmp', src: 'any', dst: 'any', port: 'echo' },
+]);
+eq('line under permit ip any any is dead', shadow.rows[1].dead, true);
+const fine = acl('extended', [
+  { action: 'deny', proto: 'tcp', src: '192.168.20.0/24', dst: 'any', port: '23' },
+  { action: 'permit', proto: 'tcp', src: '192.168.20.0/24', dst: 'any' },
+]);
+eq('narrow line then wide line: no dead line', fine.rows.some((r) => r.dead), false);
+eq('port 80 line under neq 23 is dead', acl('extended', [
+  { action: 'permit', proto: 'tcp', src: 'any', dst: 'any', port: 'neq 23' },
+  { action: 'deny', proto: 'tcp', src: 'any', dst: 'any', port: '80' },
+]).rows[1].dead, true);
+eq('tcp line does not hide a udp line', acl('extended', [
+  { action: 'deny', proto: 'tcp', src: 'any', dst: 'any' },
+  { action: 'permit', proto: 'udp', src: 'any', dst: 'any' },
+]).rows[1].dead, undefined);
+eq('host line under its network is dead', acl('standard', [{ action: 'permit', src: '10.0.0.0/8' }, { action: 'deny', src: 'host 10.1.2.3' }]).rows[1].dead, true);
+eq('network line under a host is not dead', acl('standard', [{ action: 'deny', src: 'host 10.1.2.3' }, { action: 'permit', src: '10.0.0.0/8' }]).rows[1].dead, undefined);
+eq('only denies warns', acl('standard', [{ action: 'deny', src: 'any' }]).warnings.length, 1);
+
+// Deciding packets
+const web = acl('extended', [
+  { action: 'permit', proto: 'tcp', src: '192.168.20.0/24', dst: 'host 192.168.10.100', port: 'www' },
+  { action: 'deny', proto: 'ip', src: '192.168.20.0/24', dst: '192.168.10.0/24' },
+  { action: 'permit', proto: 'ip', src: 'any', dst: 'any' },
+]);
+const pkt = (src, dst, proto, port = null, icmp = null) => ({ src: A(src), dst: A(dst), proto, port, icmp });
+eq('web allowed', decide(web, pkt('192.168.20.7', '192.168.10.100', 'tcp', 80)), { n: 1, action: 'permit' });
+eq('https blocked', decide(web, pkt('192.168.20.7', '192.168.10.100', 'tcp', 443)), { n: 2, action: 'deny' });
+eq('other LAN allowed', decide(web, pkt('192.168.30.7', '192.168.10.100', 'tcp', 443)), { n: 3, action: 'permit' });
+eq('ping matched by ip', decide(web, pkt('192.168.20.7', '192.168.10.5', 'icmp', null, 'echo')), { n: 2, action: 'deny' });
+const empty = acl('standard', [{ action: 'deny', src: 'host 10.0.0.1' }]);
+eq('implicit deny', decide(empty, pkt('10.0.0.2', '0.0.0.0', 'tcp')), { n: 0, action: 'deny' });
+
+const failed = results.filter((r) => !r.ok);
+document.getElementById('out').textContent = `${results.length - failed.length}/${results.length} passed\n` +
+  failed.map((r) => `FAIL ${r.name}: ${r.detail}`).join('\n');
+window.testResults = { passed: results.length - failed.length, total: results.length, failed };
+</script>

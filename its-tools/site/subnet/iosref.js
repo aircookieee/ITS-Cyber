@@ -178,7 +178,11 @@ const C = [
   ['if', 9, 'tunnel source <interface>', 'Where the tunnel starts: the interface (or address) facing the far router.'],
   ['if', 9, 'tunnel destination <address>', 'The far router\'s IPv4 address that the tunnel runs to.'],
   ['if', 9, 'tunnel mode ipv6ip', 'Carry IPv6 inside IPv4 (6in4). Without it the tunnel is GRE, which carries IPv4 and IPv6.'],
+  ['if', 9, 'ipv6 address <tunnel prefix>::1/64', 'On the tunnel interface: an address from the tunnel\'s own prefix. Both ends share it, like a point-to-point link.'],
+  ['config', 9, 'ipv6 route <remote network>/64 tunnel <number>', 'Send traffic for an IPv6 network on the far side into the tunnel.'],
+  ['config', 9, 'ipv6 route ::/0 tunnel <number>', 'IPv6 default route through the tunnel.'],
   ['exec', 9, 'show interfaces tunnel <number>', 'Tunnel state, source, destination and the tunnel protocol.'],
+  ['exec', 9, 'ping <far tunnel address>', 'Test the tunnel itself, for example ping 3001::2. If it fails, check that the two endpoints can ping each other over IPv4 first.'],
 
   ['if', 10, 'ip nat inside', 'Mark a LAN-side interface for NAT.'],
   ['if', 10, 'ip nat outside', 'Mark the internet-side interface for NAT.'],
